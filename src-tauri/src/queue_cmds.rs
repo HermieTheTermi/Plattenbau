@@ -69,28 +69,14 @@ pub fn init(app: &AppHandle, store_path: PathBuf, work_root: PathBuf) {
     if let Ok(mut s) = state.store.lock() {
         *s = Some(store);
     }
-    plattenbau_core::archive::cleanup_parts(&work_root);
-    let live: Vec<u64> = queue()
-        .lock()
-        .map(|q| q.jobs.iter().map(|j| j.id).collect())
-        .unwrap_or_default();
-    // Staged discs of removed or crashed jobs would fill the drive for good.
-    cleanup_work_root(&work_root, &live);
-    if let Ok(s) = app.state::<MetaState>().load_settings() {
-        if !s.target_dir.is_empty() {
-            let target = PathBuf::from(&s.target_dir);
-            plattenbau_core::archive::cleanup_parts(&target);
-            cleanup_work_root(&target.join(WORK_DIR_NAME), &live);
-        }
-        if !s.work_dir.is_empty() {
-            cleanup_work_root(&PathBuf::from(&s.work_dir), &live);
-        }
-    }
     if let Ok(mut w) = state.work_root.lock() {
-        *w = work_root;
+        *w = work_root.clone();
     }
     let app = app.clone();
     std::thread::spawn(move || {
+        // Before the first tick, so no job writes yet; off the main thread
+        // because it walks the whole (possibly sleeping) archive drive.
+        startup_cleanup(&app, &work_root);
         let mut last_emit = Instant::now();
         loop {
             std::thread::sleep(Duration::from_millis(400));
@@ -109,6 +95,27 @@ pub fn init(app: &AppHandle, store_path: PathBuf, work_root: PathBuf) {
             }
         }
     });
+}
+
+/// Leftovers of crashes: `.part` files and staged discs of jobs that are gone.
+fn startup_cleanup(app: &AppHandle, work_root: &std::path::Path) {
+    plattenbau_core::archive::cleanup_parts(work_root);
+    let live: Vec<u64> = queue()
+        .lock()
+        .map(|q| q.jobs.iter().map(|j| j.id).collect())
+        .unwrap_or_default();
+    // Staged discs of removed or crashed jobs would fill the drive for good.
+    cleanup_work_root(work_root, &live);
+    if let Ok(s) = app.state::<MetaState>().load_settings() {
+        if !s.target_dir.is_empty() {
+            let target = PathBuf::from(&s.target_dir);
+            plattenbau_core::archive::cleanup_parts(&target);
+            cleanup_work_root(&target.join(WORK_DIR_NAME), &live);
+        }
+        if !s.work_dir.is_empty() {
+            cleanup_work_root(&PathBuf::from(&s.work_dir), &live);
+        }
+    }
 }
 
 fn tick(app: &AppHandle) {
@@ -255,12 +262,14 @@ pub fn queue_get() -> Queue {
     queue().lock().map(|q| q.ui_view()).unwrap_or_default()
 }
 
-/// Add a prepared job (built by `crate::build_job`).
-pub fn add_job(job_builder: impl FnOnce(u64) -> Job, state: &QueueState, app: &AppHandle) -> u64 {
+/// Add a prepared job (built by `crate::build_queue_job`); the id is set here.
+/// Nothing slow runs under the lock: the scheduler and the UI wait on it.
+pub fn add_job(mut job: Job, state: &QueueState, app: &AppHandle) -> u64 {
     let id = {
         let Ok(mut q) = queue().lock() else { return 0 };
         let id = q.next_id();
-        q.add(job_builder(id));
+        job.id = id;
+        q.add(job);
         id
     };
     changed(state, app);
@@ -297,10 +306,8 @@ pub fn queue_remove(app: AppHandle, state: State<'_, QueueState>, id: u64) -> bo
         let job = q.jobs.iter().find(|j| j.id == id).cloned()?;
         q.remove(id).then_some(job)
     });
-    if let Some(job) = &removed {
-        remove_job_work(job);
-    }
     let ok = removed.is_some();
+    remove_work_in_background(removed.into_iter().collect());
     changed(&state, &app);
     ok
 }
@@ -313,11 +320,22 @@ pub fn queue_remove_finished(app: AppHandle, state: State<'_, QueueState>) -> us
         .lock()
         .map(|mut q| q.remove_finished())
         .unwrap_or_default();
-    for job in &removed {
-        remove_job_work(job);
-    }
+    let count = removed.len();
+    remove_work_in_background(removed);
     changed(&state, &app);
-    removed.len()
+    count
+}
+
+/// Staged discs are several GB: delete them without holding up the window.
+fn remove_work_in_background(jobs: Vec<Job>) {
+    if jobs.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for job in &jobs {
+            remove_job_work(job);
+        }
+    });
 }
 
 #[tauri::command]

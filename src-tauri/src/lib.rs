@@ -52,15 +52,16 @@ pub(crate) struct AppState {
 }
 
 pub(crate) fn hw_encoders(state: &AppState, ffmpeg: &Path) -> Vec<HwEncoder> {
-    if let Ok(mut slot) = state.hw_encoders.lock() {
-        if let Some(v) = slot.as_ref() {
-            return v.clone();
-        }
-        let v = encode::detect_hw_encoders(&SystemRunner, ffmpeg);
-        *slot = Some(v.clone());
+    if let Some(v) = state.hw_encoders.lock().ok().and_then(|s| s.clone()) {
         return v;
     }
-    Vec::new()
+    // Probe without holding the lock: three FFmpeg runs would hold up every
+    // other caller (the first queue job waits for the encoder list).
+    let v = encode::detect_hw_encoders(&SystemRunner, ffmpeg);
+    if let Ok(mut slot) = state.hw_encoders.lock() {
+        *slot = Some(v.clone());
+    }
+    v
 }
 
 fn new_token(slot: &Mutex<Option<CancelToken>>) -> Result<CancelToken, String> {
@@ -539,18 +540,23 @@ struct TargetInfo {
 
 /// Preview of the archive paths for the match table.
 #[tauri::command]
-fn preview_targets(
+async fn preview_targets(
     meta: State<'_, meta::MetaState>,
     request: TargetsRequest,
 ) -> Result<Vec<TargetInfo>, String> {
     let naming = meta.load_settings()?.naming;
-    Ok(plan_targets(
+    // `exists()` per file on the archive drive: a sleeping USB disk takes seconds.
+    blocking(move || preview_targets_blocking(&request, &naming)).await
+}
+
+fn preview_targets_blocking(request: &TargetsRequest, naming: &NamingConfig) -> Vec<TargetInfo> {
+    plan_targets(
         &request.plan,
         &request.target_dir,
         &request.media,
         request.media_dir.as_deref(),
         &request.episodes,
-        &naming,
+        naming,
         ext_for(&request.profile),
     )
     .into_iter()
@@ -558,7 +564,7 @@ fn preview_targets(
         exists: p.as_ref().is_some_and(|p| p.exists()),
         path: p.map(|p| p.display().to_string()),
     })
-    .collect())
+    .collect()
 }
 
 /// Exports according to the confirmed match plan (split parts included).
@@ -670,13 +676,24 @@ struct QueueAddRequest {
 
 /// Put the confirmed plan into the queue (Task_13); targets/collisions are resolved now.
 #[tauri::command]
-fn queue_add(
+async fn queue_add(
     app: AppHandle,
     meta: State<'_, meta::MetaState>,
-    queue_state: State<'_, queue_cmds::QueueState>,
     request: QueueAddRequest,
 ) -> Result<u64, String> {
     let settings = meta.load_settings()?;
+    // Archive drive and optical drive are queried: off the main thread, or the
+    // window hangs while a USB disk wakes up.
+    let job = blocking(move || build_queue_job(request, settings)).await??;
+    let state = app.state::<queue_cmds::QueueState>();
+    Ok(queue_cmds::add_job(job, &state, &app))
+}
+
+/// Resolve targets, collisions and free space for a queue job (id set on add).
+fn build_queue_job(
+    request: QueueAddRequest,
+    settings: plattenbau_core::settings::Settings,
+) -> Result<Job, String> {
     let naming = settings.naming;
     let r = request.export;
     archive::require_target_root(Path::new(&r.target_dir)).map_err(|e| e.to_string())?;
@@ -739,7 +756,6 @@ fn queue_add(
         needed,
     )
     .map_err(|e| e.to_string())?;
-    archive::cleanup_parts(&PathBuf::from(&r.target_dir));
     let metadata = JobMetadata {
         series: r.series,
         season: r
@@ -748,24 +764,17 @@ fn queue_add(
         movie: r.movie,
         sidecars: settings.sidecars,
     };
-    let id = queue_cmds::add_job(
-        |id| {
-            let mut job = Job::new(
-                id,
-                request.label,
-                request.from_drive,
-                items,
-                r.profile,
-                Some(metadata),
-            );
-            // The disc is in the drive now: later reads check it is still there.
-            job.remember_disc(&SystemDrives);
-            job
-        },
-        &queue_state,
-        &app,
+    let mut job = Job::new(
+        0,
+        request.label,
+        request.from_drive,
+        items,
+        r.profile,
+        Some(metadata),
     );
-    Ok(id)
+    // The disc is in the drive now: later reads check it is still there.
+    job.remember_disc(&SystemDrives);
+    Ok(job)
 }
 
 /// "Archiv prüfen": recompute checksums below the archive root.
@@ -784,11 +793,10 @@ struct EncoderInfo {
 
 /// Which hardware encoders work on this machine (probe encode, cached).
 #[tauri::command]
-async fn encoder_info(state: State<'_, AppState>) -> Result<EncoderInfo, String> {
+async fn encoder_info(app: AppHandle) -> Result<EncoderInfo, String> {
     let paths = ffmpeg_paths()?;
-    Ok(EncoderInfo {
-        hardware: hw_encoders(&state, &paths.ffmpeg),
-    })
+    let hardware = blocking(move || hw_encoders(&app.state::<AppState>(), &paths.ffmpeg)).await?;
+    Ok(EncoderInfo { hardware })
 }
 
 #[derive(Deserialize)]
@@ -845,22 +853,40 @@ struct ProposeResult {
 /// An existing archive folder for this series/movie (same ID in its NFO or
 /// same name with another year), so later seasons land in the same folder.
 #[tauri::command]
-fn find_media_folder(
+async fn find_media_folder(
     meta: State<'_, meta::MetaState>,
     target_dir: String,
     media: MediaRef,
     ids: plattenbau_core::metadata::ExternalIds,
-) -> Option<String> {
+) -> Result<Option<String>, String> {
     if target_dir.trim().is_empty() {
-        return None;
+        return Ok(None);
     }
-    let naming = meta.load_settings().ok()?.naming;
-    naming::find_media_folder(Path::new(&target_dir), &naming, &media, &ids)
-        .map(|p| p.to_string_lossy().into_owned())
+    let Ok(settings) = meta.load_settings() else {
+        return Ok(None);
+    };
+    // Reads the NFO of every folder below Serien/Filme.
+    blocking(move || {
+        naming::find_media_folder(Path::new(&target_dir), &settings.naming, &media, &ids)
+            .map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 #[tauri::command]
-fn propose_plan(meta: State<'_, meta::MetaState>, request: ProposeRequest) -> ProposeResult {
+async fn propose_plan(
+    meta: State<'_, meta::MetaState>,
+    request: ProposeRequest,
+) -> Result<ProposeResult, String> {
+    let settings = meta.load_settings();
+    // Reads the archive index (manifest, files) on the archive drive.
+    blocking(move || propose_plan_blocking(request, settings)).await
+}
+
+fn propose_plan_blocking(
+    request: ProposeRequest,
+    settings: Result<plattenbau_core::settings::Settings, String>,
+) -> ProposeResult {
     if request.movie {
         return ProposeResult {
             plan: matching::propose_movie_with_unreadable(&request.titles, &request.unreadable),
@@ -872,7 +898,7 @@ fn propose_plan(meta: State<'_, meta::MetaState>, request: ProposeRequest) -> Pr
         .iter()
         .filter(|e| e.season == request.season)
         .count() as u32;
-    let archived = match (&request.target_dir, &request.media, meta.load_settings()) {
+    let archived = match (&request.target_dir, &request.media, settings) {
         (Some(dir), Some(media), Ok(s)) if !dir.is_empty() => {
             let folder = naming::resolve_media_folder(
                 &PathBuf::from(dir),
@@ -912,13 +938,14 @@ fn cancel_export(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-fn list_drives() -> Vec<DriveInfo> {
-    SystemDrives.list()
+async fn list_drives() -> Result<Vec<DriveInfo>, String> {
+    // A drive that is spinning up or read by a queue job answers slowly.
+    blocking(|| SystemDrives.list()).await
 }
 
 #[tauri::command]
-fn eject_drive(letter: String) -> Result<(), String> {
-    SystemDrives.eject(&letter).map_err(|e| e.to_string())
+async fn eject_drive(letter: String) -> Result<(), String> {
+    blocking(move || SystemDrives.eject(&letter).map_err(|e| e.to_string())).await?
 }
 
 /// Polls the optical drives and emits `drives-changed` (full list) and `drive-event`.

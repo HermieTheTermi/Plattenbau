@@ -57,6 +57,9 @@
   );
 
   // Recompute archive paths whenever plan, target folder or selection change.
+  /** Not reactive: numbers the archive previews. */
+  let previewSeq = 0;
+
   $effect(() => {
     const plan = session.plan ? $state.snapshot(session.plan) : null;
     const m = media;
@@ -68,9 +71,16 @@
       return;
     }
     const profile = $state.snapshot(session.profile);
+    // Answers come from a background task and may arrive out of order:
+    // only the newest request may set the preview.
+    const seq = ++previewSeq;
     previewTargets({ plan, targetDir, media: m, mediaDir, episodes, profile })
-      .then((t) => (targets = t))
-      .catch(() => (targets = []));
+      .then((t) => {
+        if (seq === previewSeq) targets = t;
+      })
+      .catch(() => {
+        if (seq === previewSeq) targets = [];
+      });
   });
 
   /** Was session.mediaDir found in the archive (not typed)? */
