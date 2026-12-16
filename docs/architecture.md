@@ -108,6 +108,17 @@ prüft sie als Ordner). Abbruch entfernt nur den eigenen Ordner bzw. die
 unvollständige Ausgabe; `Queue::retry` räumt nur bekannt in Manifesten
 stehende Backups weg. ISO kann MakeMKV nicht öffnen.
 
+## BDAV und AVCHD (Task_49)
+
+Modul `bluray::bdav` (`clips`, `is_encrypted`, `concat_list`, Warntexte);
+`SourceKind::Bdav`/`Avchd` aus `detect_source`. BDAV unverschlüsselt: ein
+Titel über `TitleInput::BluraySegments` (numerisch sortierte Clipfolge,
+Kapitel leer, eine Warnung), verschlüsselt: `SourceError::BdavEncrypted` ohne
+libaacs-Versuch. AVCHD: normaler Blu-ray-Weg, bei fehlenden Titeln oder nur
+Kurzclips (< 180 s) Clipfolge-Fallback. `bluray_backend = makemkv` schickt BDAV
+durch `makemkvcon` (auch verschlüsselt). `SourceAnalysis.kind` kennt `bdav`
+und `avchd`; die Oberfläche zeigt „BDAV-Aufnahme“/„AVCHD“.
+
 ## Design
 
 Visueller Entwurf und Gestaltungsregeln der Oberfläche: `docs/design.md`.

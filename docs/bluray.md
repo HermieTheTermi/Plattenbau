@@ -307,6 +307,50 @@ Verworfene Alternativen:
 - BD-J nachbauen: Java-Laufzeit + libbluray-BDJ ist schwergewichtig; für
   Playlist-Wahl reichen Heuristik und Handauswahl.
 
+## 6a2. BDAV und AVCHD (Task_49)
+
+- **BDAV** ist das Aufnahmeformat von BD-R/BD-RE-Recordern (Wurzel `BDAV/`,
+  `index.bdav`, `PLAYLIST/*.rpls|*.vpls`, `CLIPINF/*.clpi`, `STREAM/*.m2ts`,
+  192-Byte-Transportstrom mit 4 B `TP_extra_header`). **AVCHD ist kein BDAV:**
+  es nutzt die BDMV-Struktur, auf Karten mit 8.3-Namen (`INDEX.BDM`, `*.MPL`,
+  `*.CPI`, `*.MTS`), auf DVD mit langen Namen. libbluray kann AVCHD-8.3-Namen,
+  aber kein BDAV; libaacs liest nur `AACS/Unit_Key_RO.inf`, kein
+  AACS-recordable.
+- **Erkennung** (`core/src/bluray/bdav.rs`, `SourceKind::Bdav`/`Avchd` in
+  `detect_source`): Ordner mit `BDAV/index.bdav` oder `BDAV/PLAYLIST` +
+  `BDAV/STREAM` (auch wenn `BDAV/` selbst gewählt wurde → Disc-Root), AVCHD
+  über 8.3-`BDMV/INDEX.BDM`; ein normaler `BDMV/index.bdmv` bleibt Blu-ray.
+  ISO-BDAV wird nicht erkannt.
+- **Unverschlüsselt → Clipfolge:** `bdav::clips` sortiert `STREAM/*.m2ts`
+  (AVCHD: `*.MTS`) numerisch (00001, 00002, …, 100000; nicht lexikalisch),
+  Nicht-Numerisches wird ignoriert. Die Analyse baut **einen Titel** aus der
+  Folge (`TitleInput::BluraySegments`, Kapitel leer) und warnt einmal:
+  „BDAV (Recorder-Aufnahme) erkannt: Archiviert wird die Clipfolge
+  (STREAM/*.m2ts) in numerischer Reihenfolge; Schnitte/Playlists der Disc
+  werden nicht ausgewertet.“ rpls/vpls werden bewusst nicht geparst (keine
+  öffentliche Spezifikation, kein freier Parser); gelöschte Bereiche und
+  Playlist-Schnitte bleiben unberücksichtigt. Leerer STREAM → klare Meldung.
+- **Verschlüsselte BDAV** (`AACS/MKB_RW.inf`, `AACS/AACS_av/Unit_Key_RW.inf`,
+  `AACS/AACS_av/`, `AACS_av/Unit_Key_RW.inf`, `CPSUnit*.cci`): kein
+  libaacs-Versuch, sondern Abbruch mit „BDAV mit AACS-recordable-Schutz
+  (Unit_Key_RW.inf) – freie Entschlüsselung wird nicht unterstützt;
+  MakeMKV-Backend oder laufender Hintergrund-Entschlüsseler nötig.“
+  (`SourceError::BdavEncrypted`). 4K-BDAV (AACS2) nur über MakeMKV ≥ 1.17.3;
+  8K-MMT/TLV ist außen vor.
+- **AVCHD:** zuerst der normale Blu-ray-Weg. Liefert er keine Titel oder nur
+  Titel unter 180 s (FFmpegs `bd_get_titles(…, 180)` filtert Kurzclips),
+  fällt die Analyse auf die Clipfolge zurück und warnt („AVCHD-Kurzclips:
+  Clipfolge statt Playlist“). Verschlüsselte AVCHD gibt es nicht.
+- **MakeMKV-Weg:** bei `bluray_backend = makemkv` (und gefundenem MakeMKV)
+  läuft auch verschlüsseltes BDAV über `makemkvcon` (Hinweis „BDAV über
+  MakeMKV.“); fehlt das Binary, warnt die App („MakeMKV nicht gefunden – nutze
+  den freien Weg.“) und behandelt die BDAV frei (verschlüsselt → abgewiesen).
+  Bei `auto` wird für BDAV kein MakeMKV versucht. Das Disc-Backup (Task_48)
+  bleibt der Weg für Menüs, Playlists und vollständige Aufnahmen.
+- **UI:** Disc-Art „BDAV-Aufnahme“ bzw. „AVCHD“ in `NewDisc.svelte`.
+  Prüfmatrix-Vorschläge: AVCHD-DVD vom Camcorder; BD-RE unverschlüsselt;
+  BD-RE mit AACS-recordable.
+
 ## 6b. UHD-Blu-ray (experimentell)
 
 UHD bleibt eine eigene, ausdrücklich experimentelle Stufe. Maßgeblich ist die

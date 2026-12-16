@@ -145,3 +145,14 @@ BDAV zu verstehen.
   https://github.com/FFmpeg/FFmpeg
 - MakeMKV-Historie (BDAV 1.14.2, 4K-BDAV 1.17.3): https://www.makemkv.com/download/history
 - DVDFab Passkey (BDAV/4K-BDAV): https://www.dvdfab.cn/passkey.htm
+
+
+## Erkenntnisse für Folge-Agenten
+
+- **bdav.rs:** `clips(root)` liest `BDAV/STREAM` (AVCHD: `BDMV/STREAM`, case-insensitiv `BDMV` per `child_ci`) und sortiert numerisch nach Dateistamm; `is_encrypted` prüft `AACS/MKB_RW.inf`, `AACS/AACS_av/Unit_Key_RW.inf`, `AACS/AACS_av/`, `AACS_av/Unit_Key_RW.inf`, `BDAV/CPSUnit*.cci`. `concat_list` escapet `'` wie das Segment-Concat in `source/mod.rs`/`rescue/mod.rs` (`'\''`, absolute Pfade).
+- **SourceKind:** `Bdav { root }` (auch wenn der Nutzer `BDAV/` wählt → Elternordner als root), `Avchd { root }`; `Display` „BDAV-Aufnahme“/„AVCHD“. `SourceError::{BdavEncrypted, BdavNoClips}`; `SourceAnalysis.kind` = `"bdav"`/`"avchd"` (Frontend-Typ nachgezogen, `isBluray` bleibt `kind === "bluray"`).
+- **Analyse Bdav:** verschlüsselt → `BdavEncrypted` (kein Runner-Aufruf); leer → `BdavNoClips`; sonst `probe_title(..., TitleInput::BluraySegments { files: clips })` – der vorhandene Segment-Weg trägt Analyse, Export und Queue, keine neue TitleInput-Variante, Kapitel eine Ebene später geleert; `BDAV_WARNING` einmal. `probe_title` ist private in `source/mod.rs`.
+- **MakeMKV für BDAV:** nur bei `backend == Makemkv`: `analyze_makemkv` (auch verschlüsselt, Hinweis „BDAV über MakeMKV.“); Binary fehlt → Warnung „MakeMKV nicht gefunden – nutze den freien Weg.“ und normale Behandlung. Bei `Auto` kein MakeMKV-Versuch für BDAV. Bei verschlüsselter BDAV + `makemkv` + fehlendem Binary geht der Fehlerpfad `BdavEncrypted` ab (Meldung nennt MakeMKV; separate Warnung nicht sichtbar – in Ordnung).
+- **AVCHD:** zuerst BlurayFolder-Weg; wenn er keine Titel (oder nur < 180 s, Schwelle wie FFmpegs `bd_get_titles(…, 180)`) liefert → Clipfolge-Fallback mit AVCHD-Warnung; `backend = makemkv` funktioniert über den BDAV/MakeMKV-Zweig nicht automatisch (AVCHD läuft den normalen Weg, MakeMKV nur für BDAV).
+- **Doku:** `docs/bluray.md` Abschnitt 6a2, `docs/architecture.md` Abschnitt „BDAV und AVCHD“, Prüfmatrix-Nachtrag Zeilen 21–23 in `docs/bluray-verification.md`.
+- Arbeitsweise: Task_49 in drei OpenCode-Phasen (Modul+Erkennung → Bdav-Analyse → AVCHD/MakeMKV/UI), Commits `ee7c5f0`, `a64a84f`, `3a87213`; Prompts in `~/.hermes/cache/scratch/pb_task49_{a,b,c}.md`. Auf macOS nicht lauffähig: FFmpeg-/DLL-abhängige Tests (bekannt).
