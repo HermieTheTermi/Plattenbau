@@ -16,6 +16,7 @@ pub mod mpls;
 pub mod obfuscation;
 pub mod setup;
 pub mod udf;
+pub mod udf_write;
 pub mod uhd;
 
 use std::ffi::OsString;
