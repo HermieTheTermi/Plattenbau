@@ -92,6 +92,22 @@ Blu-ray ist kein Sonderpfad neben der Pipeline, sondern eine Quelle wie DVD: Erk
 
 `npm run tauri build` erzeugt einen NSIS-Installer (`target/release/bundle/nsis/`, Installation pro Benutzer). FFmpeg/ffprobe werden als `externalBin` neben die Exe gelegt; Lizenzdateien (`licenses/`) als Ressourcen. libdvdcss, libaacs und libbdplus werden als DLL-Ressourcen neben die Exe gelegt (LGPL bzw. GPL, Lizenztexte liegen bei); die KEYDB wird nicht gebündelt, sondern zur Laufzeit nach `%APPDATA%\aacs\KEYDB.cfg` geladen. `beforeBuildCommand` erzeugt `src-tauri/licenses/THIRD_PARTY_LICENSES.txt` (`scripts/third-party-licenses.mjs`). Prüfung: `scripts/verify-bundle.ps1`. Keine Code-Signierung (SmartScreen-Hinweis in der README).
 
+## Disc-Backup (Task_48)
+
+Neben dem Titel-Export kennt die Warteschlange Backup-Jobs: `Job.backup`
+(`#[serde(default)]`), angelegt über `queue_add` mit `backup: true` (Option
+„Vollständiges Disc-Backup (nur mit MakeMKV)“ im Ausgabe-Schritt). Der Core
+prüft `queue::check_backup_job` (MakeMKV-Backend `auto`/`makemkv`, MakeMKV
+gefunden, keine ISO-Quelle) und `queue::check_backup_space` (Summe der
+`TINFO`-Größen, sonst 2,2 × Haupttitel) vor dem Start. Die Ausführung ruft
+`bluray::makemkv::backup` statt Encode/Staging, schreibt nach
+`<Serien-/Filmordner>/.plattenbau-backup` und ins Manifest als
+`archive::ManifestKind::Backup` (Default `Title`, alte Manifeste laden
+weiter; Backup-Einträge zählen nicht als archivierte Folgen, `verify_archive`
+prüft sie als Ordner). Abbruch entfernt nur den eigenen Ordner bzw. die
+unvollständige Ausgabe; `Queue::retry` räumt nur bekannt in Manifesten
+stehende Backups weg. ISO kann MakeMKV nicht öffnen.
+
 ## Design
 
 Visueller Entwurf und Gestaltungsregeln der Oberfläche: `docs/design.md`.

@@ -269,7 +269,30 @@ schreibt. Wird nur ein Teilbereich gebraucht, landet der ungeschnittene Rip
 in `<ziel>.rip.part` und erst der FFmpeg-Schnitt unter dem Zielnamen; ein
 Abbruch beim Schneiden hinterlässt so keine vollständige Datei unter falschem
 Namen. Komprimierte Profile lesen die gerippte Datei wie
-jede andere Quelldatei, ein zusätzliches `backup --decrypt` gibt es noch nicht.
+jede andere Quelldatei,
+**Vollständiges Disc-Backup (Task_48):** `makemkv::backup_command` ruft
+`makemkvcon --robot MESSAGES backup --decrypt disc:<n> <ordner>`, `backup(...)`
+wertet die Robot-Zeilen aus (Fortschritt wie beim Rip über `PRGV`,
+`backup_progress`; Fehlertext = letzte `MSG`-Zeile; Exit 0 ohne
+`looks_like_backup` – `BDMV/index.bdmv` oder `VIDEO_TS/VIDEO_TS.IFO` – gilt
+als „unvollständig“). Der Job trägt `backup: true` (serde-default, alte
+Warteschlangen laden weiter), landet im Ordner
+`<Serien-/Filmordner>/.plattenbau-backup` und im Manifest als
+`ManifestKind::Backup` (eigene Art, blockiert keine Folgen und keine Exporte;
+`verify_archive` prüft den Ordner). Zulässig nur mit `bluray_backend`
+`auto`/`makemkv` und gefundenem MakeMKV und nur für Ordner-/Laufwerksquellen –
+`libbluray`-Zwang und ISO lehnt die Warteschlange mit deutscher Meldung ab
+(`queue::check_backup_job`). Die Platzprüfung läuft vor dem Start
+(`queue::check_backup_space`, Schätzung = Summe der `TINFO`-Größen aus
+`backup_summary`, sonst 2,2 × Haupttitel); zu wenig Platz → roter Job mit Zahl.
+Abbruch beendet den Prozess und entfernt nur den eigenen Ordner bzw. die
+unvollständige Ausgabe, nie einen vorhandenen Ordner; „Erneut“ räumt nur weg,
+was als Backup-Manifest bekannt ist. Bei 3D-Discs erhält das Backup SSIF und
+beide Views (der dokumentierte Weg, solange FFmpeg kein MVC kann, Task_47).
+Eine verschlüsselte Kopie ohne `--decrypt` wird bewusst nicht angeboten.
+Im Ausgabe-Schritt steht die Option „Vollständiges Disc-Backup (nur mit
+MakeMKV)“ (Menüs/Extras/3D; groß, nicht in Jellyfin sichtbar), sichtbar je
+nach Backend und MakeMKV-Erkennung.
 MakeMKV ist Shareware (Blu-ray-Entschlüsselung kostenpflichtig, Trial zeitweise
 frei, Lizenzstand sichtbar in Statuskarte und Diagnose); es kontaktiert eigene
 Server, Schlüssel verlassen den Rechner nicht im Klartext.

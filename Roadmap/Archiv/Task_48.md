@@ -131,3 +131,13 @@ bisherigen Verhalten mit klarer Meldung.
 - MakeMKV-Forum zu 3D-Tracks und Backup: https://www.makemkv.com/faq/
 - Bestehender Code: `core/src/bluray/makemkv.rs`, `docs/bluray.md`
   („6a. Optionales MakeMKV-Backend“)
+
+
+## Erkenntnisse für Folge-Agenten
+
+- Core: `makemkv::backup_command(exe, disc, dest_dir)` (Argumente wie `mkv_command`, aber `backup --decrypt disc:<n> <ordner>`), `backup_progress` = `rip_progress`, `backup_summary` (Summe TINFO-Code 10, `None` wenn leer), `looks_like_backup` (`BDMV/index.bdmv` oder `VIDEO_TS/VIDEO_TS.IFO`), `backup(runner, m, disc, dest_dir, on_progress)` mit `MakemkvError::{Cancelled, Incomplete, Failed}`. Nichtleerer Zielordner wird abgelehnt; aufgeräumt wird nur, was der Lauf selbst angelegt hat (bzw. der Inhalt eines vorher leeren Ordners).
+- Queue: `Job.backup` (serde default), `queue::check_backup_job` und `queue::check_backup_space` sind public (Tauri nutzt sie), Ziel `<Serien-/Filmordner>/.plattenbau-backup`, Manifest `ManifestKind::{Title, Backup}` (Default Title, alte JSONs laden weiter), Backup-Einträge ignorieren `archived_episodes` und werden von `verify_archive` als Ordner geprüft; `Queue::retry` räumt nur manifestbekannte Backups. `JobExecutor::backup_disc` + `FfmpegExecutor` rufen das Backup statt Encode/Staging.
+- Tauri: `QueueAddRequest.backup: Option<bool>`, `queue_add` prüft `check_backup_job`/`check_backup_space` und reicht das Flag in `Job.backup`; MakeMKV-Erkennung im `blocking`-Block. UI: Checkbox in `Output.svelte` (Status aus `getSettings` + `blurayStatus`), `api.ts`/`types.ts` `backup?`; `tests/ui/OutputBackup.test.ts` (3).
+- `cargo fmt --check -p plattenbau-app` war vorher rot (Task_44-Zeile in `bluray_bdplus_fetch`) und ist mitformatiert.
+- Bestehende Umgebungsgrenze auf macOS bleibt: `tests/archive.rs::part_files_are_used_while_writing_and_removed_on_cancel` scheitert am fehlenden FFmpeg-Sidecar (vorher genauso).
+- Arbeitsweise: Task_48 lief in drei OpenCode-Phasen (Core-Funktionen → Queue/Manifest → Tauri/UI), jede Phase von Hermes geprüft und committet (`6f94cc7`, `a6a6ae6`, `6f3c4d7`); Prompts außerhalb des Repos in `~/.hermes/cache/scratch/pb_task48_{a,b,c}.md`.
