@@ -48,6 +48,7 @@ pub struct DiscInfo {
     pub disc_id: Option<String>,
     pub bdplus_generation: Option<u8>,
     pub bdplus_date: Option<String>,
+    pub three_d: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,6 +155,7 @@ pub fn collect(input: &DiagnosticInput) -> Diagnostics {
             bdplus_date: info
                 .bdplus_code
                 .map(|c| format!("{:04}-{:02}-{:02}", c.year, c.month, c.day)),
+            three_d: info.is_3d,
         }
     });
     Diagnostics {
@@ -305,11 +307,12 @@ impl Diagnostics {
             Some(d) => {
                 let _ = writeln!(
                     t,
-                    "Disc {} | MKB: {} | AACS: {} | BD+: {} | disc.inf: {} | Disc-ID: {}",
+                    "Disc {} | MKB: {} | AACS: {} | BD+: {} | 3D: {} | disc.inf: {} | Disc-ID: {}",
                     d.path.display(),
                     d.mkb_version.map(|v| v.to_string()).unwrap_or_default(),
                     yes(d.aacs),
                     yes(d.bdplus),
+                    yes(d.three_d),
                     yes(d.has_disc_inf),
                     d.disc_id.as_deref().unwrap_or("unbekannt")
                 );

@@ -173,6 +173,26 @@ fehlende Schlüssel kein Fehler von Plattenbau sind.
 - Alles funktioniert offline weiter: DLLs liegen lokal, eine vorhandene KEYDB
   wird unverändert gelesen. Nur ein Update braucht Netz.
 
+## 4b. 3D-Blu-ray (MVC) (Task_47)
+
+- **Erkennung über drei Signale:** `BDMV/STREAM/SSIF`-Verzeichnis, `BDMV/index.bdmv`
+  (`content_exist_flag`, Bit 5 bei Byte 44; `initial_output_mode_preference`,
+  Bit 6) und MPLS-Unterpfade vom Typ 8 („SS Video“, zweite View). Der MPLS-Parser
+  liest die Subpath-Köpfe (`Mpls.sub_paths`, `Mpls::is_3d()`); eine kaputte
+  Subpath-Tabelle kostet nur diese Liste. `IndexInfo` (`bluray::index_info`).
+- **Archiviert wird nur die Basis-View (2D, linkes Auge).** Die Analyse setzt
+  `SourceAnalysis.three_d`, warnt einmal („3D-Blu-ray (MVC) erkannt: archiviert
+  wird nur die Basis-View (2D). Für den 3D-Track das MakeMKV-Backend nutzen
+  (erzeugt zwei Videospuren).“), die Oberfläche zeigt den Chip „3D“, die
+  Diagnose schreibt `3D: ja`. Keine Auswahloption „3D“ – sie wäre unehrlich.
+- **Was geht:** Erkennung und Hinweis; den 3D-Track („Mpeg4 MVC“) erhält das
+  MakeMKV-Backend (zwei Videospuren); `backup --decrypt` (Task_48) sichert die
+  Disc vollständig.
+- **Was nicht geht:** FFmpeg 9.1 (Sidecar) hat keinen MVC-Decoder (der Patch von
+  Dom Cobley, 08/2026, ist nicht gemergt) und liefert still die Basis-View;
+  kein SSIF-Demuxing, keine SBS-Konvertierung. `altc264` (MIT, 0.1.1, 10/2026)
+  wäre ein Spike, kein Teil des Features.
+
 ## 5. Was nur kommerzielle Wege können
 
 - **UHD mit Bus Encryption** braucht einen entsperrten Laufwerkszugriff

@@ -64,6 +64,9 @@ pub struct BlurayDiscInfo {
     /// Bus-Encryption flag of `AACS/Content000.cer` (byte 1 bit 7); `None`
     /// without a readable content certificate. Not signature-checked here.
     pub bus_encryption_enabled: Option<bool>,
+    /// 3D signals: `BDMV/STREAM/SSIF` directory, `index.bdmv` 3D flag or a
+    /// playlist with a type-8 sub-path (Task_47).
+    pub is_3d: bool,
 }
 
 /// True when `path` is a Blu-ray root (or the `BDMV` folder itself).
@@ -88,6 +91,9 @@ pub fn inspect(root: &Path) -> BlurayDiscInfo {
         bdplus_code: bdplus::code_from_disc(root),
         aacs_version: mkb_header(root).map(|h| h.aacs_version),
         bus_encryption_enabled: content_cert(root).and_then(|c| c.bus_encryption_enabled),
+        is_3d: ssif_dir(root)
+            || index_info(root).is_some_and(|i| i.content_exists_3d)
+            || any_3d_playlist(root),
     }
 }
 
@@ -157,6 +163,18 @@ pub fn inspect_iso(path: &Path) -> Option<BlurayDiscInfo> {
             .flatten()
             .map(|b| content_cert_bytes(&b).bus_encryption_enabled)
             .unwrap_or(None),
+        is_3d: img
+            .list_dir(SSIF_DIR)
+            .ok()
+            .flatten()
+            .is_some_and(|entries| !entries.is_empty())
+            || img
+                .read_file_limited(INDEX_FILE, 64)
+                .ok()
+                .flatten()
+                .and_then(|b| index_info_bytes(&b))
+                .is_some_and(|i| i.content_exists_3d)
+            || any_3d_playlist_iso(&img),
     })
 }
 
@@ -701,4 +719,97 @@ fn clean_meta_title(raw: &str) -> Option<String> {
         .trim()
         .to_string();
     (!t.is_empty()).then_some(t)
+}
+
+/// `BDMV/STREAM/SSIF`: 3D streams (belt and braces; the folder may also hold
+/// only `.ssif.smap` leftovers from a broken backup).
+pub const SSIF_DIR: &str = "BDMV/STREAM/SSIF";
+/// `BDMV/PLAYLIST`.
+const PLAYLIST_DIR_LOCAL: &str = "BDMV/PLAYLIST";
+
+fn ssif_dir(root: &Path) -> bool {
+    root.join(SSIF_DIR).is_dir()
+}
+
+/// Facts from `BDMV/index.bdmv` (libbluray `index_parse.c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexInfo {
+    pub version: String,
+    /// `content_exist_flag` (bit 5 of the byte at offset 44).
+    pub content_exists_3d: bool,
+    /// `initial_output_mode_preference` (bit 6): `Some(true)` = 3D preferred.
+    pub initial_output_mode: Option<bool>,
+}
+
+/// Parse the head of an `index.bdmv` (at least the 48 bytes through AppInfo).
+pub fn index_info_bytes(bytes: &[u8]) -> Option<IndexInfo> {
+    if bytes.len() < 48 || &bytes[0..4] != b"INDX" {
+        return None;
+    }
+    if !bytes[4..8].iter().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    let app_len = u32::from_be_bytes([bytes[40], bytes[41], bytes[42], bytes[43]]);
+    if app_len < 34 {
+        return None;
+    }
+    let flags = bytes[44];
+    Some(IndexInfo {
+        version: String::from_utf8_lossy(&bytes[4..8]).into_owned(),
+        content_exists_3d: flags & 0x20 != 0,
+        initial_output_mode: Some(flags & 0x40 != 0),
+    })
+}
+
+/// `BDMV/index.bdmv` of a folder, if readable.
+pub fn index_info(root: &Path) -> Option<IndexInfo> {
+    let mut head = [0u8; 48];
+    let mut file = File::open(root.join(INDEX_FILE)).ok()?;
+    let mut filled = 0;
+    while filled < head.len() {
+        match file.read(&mut head[filled..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => filled += n,
+        }
+    }
+    index_info_bytes(&head[..filled])
+}
+
+/// Any playlist in the folder with a type-8 sub-path (3D).
+pub fn any_3d_playlist(root: &Path) -> bool {
+    let Ok(dir) = std::fs::read_dir(root.join(PLAYLIST_DIR_LOCAL)) else {
+        return false;
+    };
+    dir.filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("mpls"))
+        })
+        .take(64)
+        .any(|p| {
+            std::fs::read(&p)
+                .ok()
+                .and_then(|b| mpls::parse_mpls(&b).ok())
+                .is_some_and(|m| m.is_3d())
+        })
+}
+
+/// [`any_3d_playlist`] through the UDF tree of an ISO image.
+fn any_3d_playlist_iso(img: &udf::UdfImage) -> bool {
+    let Ok(Some(names)) = img.list_dir(PLAYLIST_DIR_LOCAL) else {
+        return false;
+    };
+    names
+        .iter()
+        .filter(|n| n.to_ascii_lowercase().ends_with(".mpls"))
+        .take(64)
+        .any(|name| {
+            img.read_file_limited(&format!("{PLAYLIST_DIR_LOCAL}/{name}"), 512 * 1024)
+                .ok()
+                .flatten()
+                .and_then(|b| mpls::parse_mpls(&b).ok())
+                .is_some_and(|m| m.is_3d())
+        })
 }

@@ -256,6 +256,9 @@
         <dt>Disc-Art</dt>
         <dd>
           <span>Blu-ray</span>
+          {#if session.analysis.threeD}
+            <span class="chip" title="MVC: archiviert wird nur die Basis-View (2D)">3D</span>
+          {/if}
           {#if session.analysis.uhd}
             <span class="chip">UHD</span>
             {#if session.analysis.uhd.hdr === "dolbyVision"}

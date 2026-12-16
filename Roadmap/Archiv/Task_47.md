@@ -136,3 +136,12 @@ solche Titel/Discs, die Warnung nennt den MakeMKV-Weg für den Erhalt des
   https://www.makemkv.com/faq/
 - `altc264` (Rust, MIT): https://github.com/ALT-C-TECHNOLOGY/altc264 ,
   `bdtools` (SSIF→SBS-Referenz): https://github.com/brunoga/bdtools
+
+
+## Erkenntnisse für Folge-Agenten
+
+- MPLS-Playlist-Kopf: `u32 len | u16 reserved | u16 n_playitems | u16 n_subpaths`; die Subpath-Anzahl ist das u16 hinter den Playitems (nicht ein u8 im Subpath-Block). Subpath-Record: `u32 len` (ab Record-Start), `u8 reserved`, `u8 type`, `u16 flags` (Bit 0 = is_repeat; wir lesen das LSB), `u8 reserved`, `u8 sub_playitem_count`, danach Sub-Playitems. `parse_sub_paths(c, count)` ist tolerant (max. 32), `Mpls.sub_paths`/`is_3d()`; `SubPath` ist serialisiert (camelCase) und hat nur `kind`, `isRepeat`, `subPlayItemCount`.
+- `bluray::index_info_bytes(&[u8])`: „INDX“ + 4 ASCII Version, AppInfo-Länge u32 @40 ≥ 34, Flags @44: Bit 5 (0x20) = 3D-Inhalt, Bit 6 (0x40) = 3D bevorzugt. `index_info(root)` liest `BDMV/index.bdmv`; `SSIF_DIR`/`INDEX_FILE` Konstanten. `inspect` prüft SSIF-Verzeichnis ODER Index-Flag ODER irgendein MPLS mit Typ 8; `inspect_iso` zusätzlich über `list_dir("BDMV/STREAM/SSIF")` (nicht leer) und Playlist-Dateien (max. 64, je ≤ 512 KiB).
+- Warnung genau einmal (`THREE_D_WARNING` in `source/mod.rs`, beide Zweige nach dem MKBv82-Hinweis anhand `three_d`); `SourceAnalysis.three_d`; `diagnostics::DiscInfo.three_d` → Text „3D: ja“. Frontend `threeD` in `types.ts`, Chip „3D“ mit title „MVC: archiviert wird nur die Basis-View (2D)“ in `NewDisc.svelte`.
+- Testhelfer `common::mpls_bytes_with_subpaths(items, marks, kinds)` schreibt Subpath-Köpfe (Länge 10, 0 Sub-Playitems); `mpls_bytes` ruft ihn mit leerer Liste. ISO-Test: `UdfBuilder::write(&scratch, "disc.iso")` (Builder per `&`/Methoden-Chaining auf `&UdfBuilder::new()`).
+- UI-Tests: `screen.findByText("3D")` reicht als Chip-Nachweis, `title` prüfen.

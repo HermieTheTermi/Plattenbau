@@ -154,6 +154,14 @@ describe("NewDisc – Blu-ray", () => {
     expect(await screen.findByText("Gen 4 · 2008-08-22")).toBeTruthy();
   });
 
+  it("kennzeichnet eine 3D-Blu-ray und nennt die Basis-View", async () => {
+    session.analysis = analysis({ threeD: true });
+    session.targetDir = "F:\\Archiv";
+    render(NewDisc);
+    const chip = await screen.findByText("3D");
+    expect(chip.getAttribute("title")).toContain("Basis-View");
+  });
+
   it("holt die BD+-Tabelle auf Knopfdruck", async () => {
     session.analysis = analysis({ bdplus: "neededButUnavailable" });
     session.targetDir = "F:\\Archiv";

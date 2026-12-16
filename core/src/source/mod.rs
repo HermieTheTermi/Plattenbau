@@ -511,6 +511,9 @@ pub struct SourceAnalysis {
     /// BD+ generation and date from the SVM header (Task_45).
     #[serde(default)]
     pub bdplus_code: Option<crate::bluray::bdplus::BdPlusCode>,
+    /// 3D Blu-ray (MVC) detected: only the base view (2D) is archived.
+    #[serde(default)]
+    pub three_d: bool,
     /// Playlist obfuscation report (Task_25).
     #[serde(default)]
     pub obfuscation: Option<crate::bluray::obfuscation::ObfuscationReport>,
@@ -1189,6 +1192,7 @@ fn analyze_makemkv(
         needs_key: false,
         bdplus: Some(bd_state),
         bdplus_code: crate::bluray::bdplus::code_from_disc(root),
+        three_d: crate::bluray::inspect(root).is_3d,
         obfuscation: None,
         mkb_version: info.mkb_version,
         structural_protection: false,
@@ -1518,6 +1522,9 @@ fn bluray_title(number: u32, root: &Path, p: crate::bluray::mpls::Mpls) -> Title
 
 /// Analyze a source: enumerate titles, probe each, flag unimportant ones.
 /// `progress(done, total)` is called after each title (`total` = 0 if unknown).
+/// Shown once when a 3D disc is analysed (Task_47).
+const THREE_D_WARNING: &str = "3D-Blu-ray (MVC) erkannt: archiviert wird nur die Basis-View (2D). Für den 3D-Track das MakeMKV-Backend nutzen (erzeugt zwei Videospuren).";
+
 pub fn analyze_source(
     runner: &dyn ProcessRunner,
     ffprobe: &Path,
@@ -1613,6 +1620,7 @@ pub fn analyze_source_options(
         let mut needs_key = false;
         let mut bdplus = None;
         let mut bdplus_code = None;
+        let mut three_d = false;
         let mut obfuscation = None;
         let mut mkb_version = None;
         let mut uhd_info = None;
@@ -1636,6 +1644,7 @@ pub fn analyze_source_options(
             if let Some(info) = crate::bluray::inspect_iso(root) {
                 mkb_version = info.mkb_version;
                 bdplus_code = info.bdplus_code;
+                three_d = info.is_3d;
                 disc_id = info.disc_id.clone();
                 if info.aacs {
                     warnings.push("AACS-verschlüsselte Blu-ray erkannt.".into());
@@ -1652,6 +1661,9 @@ pub fn analyze_source_options(
                 }
                 if let Some(hint) = crate::bluray::uhd::v82_hint(info.mkb_version) {
                     warnings.push(hint);
+                }
+                if three_d {
+                    warnings.push(THREE_D_WARNING.to_string());
                 }
                 let prepared = crate::bluray::aacs::prepare_iso(
                     root,
@@ -1725,6 +1737,7 @@ pub fn analyze_source_options(
             let info = crate::bluray::inspect(root);
             mkb_version = info.mkb_version;
             bdplus_code = info.bdplus_code;
+            three_d = info.is_3d;
             if info.aacs {
                 warnings.push("AACS-verschlüsselte Blu-ray erkannt.".into());
             }
@@ -1740,6 +1753,9 @@ pub fn analyze_source_options(
             }
             if let Some(hint) = crate::bluray::uhd::v82_hint(info.mkb_version) {
                 warnings.push(hint);
+            }
+            if three_d {
+                warnings.push(THREE_D_WARNING.to_string());
             }
             if let Some(mut u) = read_uhd_info(root, options) {
                 if let Some(exe) = options.makemkv_exe.as_deref()
@@ -1974,6 +1990,7 @@ pub fn analyze_source_options(
             needs_key,
             bdplus,
             bdplus_code,
+            three_d,
             obfuscation,
             mkb_version,
             structural_protection: false,
@@ -2198,6 +2215,7 @@ pub fn analyze_source_options(
         needs_key: false,
         bdplus: None,
         bdplus_code: None,
+        three_d: false,
         obfuscation: None,
         mkb_version: None,
         structural_protection,

@@ -212,6 +212,8 @@ export interface SourceAnalysis {
   bdplus?: BdPlusState | null;
   /** BD+ generation and date from the SVM header (Task_45). */
   bdplusCode?: BdPlusCode | null;
+  /** 3D Blu-ray (MVC); only the base view is archived (Task_47). */
+  threeD?: boolean;
   obfuscation?: ObfuscationReport | null;
   mkbVersion?: number | null;
   /** DVD structural protection detected (ARccOS/PuppetLock/RipGuard). */
