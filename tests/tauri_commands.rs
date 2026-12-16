@@ -23,6 +23,7 @@ fn slow_commands_run_off_the_main_thread() {
         "bluray_status",
         "bluray_diagnostics",
         "bluray_keydb_update",
+        "bluray_bdplus_fetch",
     ] {
         assert!(
             LIB.contains(&format!("async fn {name}(")),

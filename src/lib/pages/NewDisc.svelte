@@ -4,6 +4,7 @@
 
   import {
     analyzeSource,
+    blurayBdplusFetch,
     blurayKeydbUpdate,
     blurayStatus,
     cancelAnalyze,
@@ -35,6 +36,22 @@
   let lastPath: string | null = $state(null);
   let blurayNote: string | null = $state(null);
   let legalHint = $state(false);
+  let bdplusBusy = $state(false);
+  let bdplusNote: string | null = $state(null);
+
+  async function fetchBdplusTable() {
+    const id = session.analysis?.discId;
+    if (!id) return;
+    bdplusBusy = true;
+    bdplusNote = null;
+    try {
+      bdplusNote = await blurayBdplusFetch(id);
+    } catch (e) {
+      bdplusNote = String(e);
+    } finally {
+      bdplusBusy = false;
+    }
+  }
   let unlisten: (() => void)[] = [];
 
   onMount(async () => {
@@ -255,6 +272,12 @@
         <dd>
           {#if session.analysis.bdplus === "neededButUnavailable"}
             BD+ ohne Material – Bildfehler möglich
+            {#if session.analysis.discId}
+              <button class="secondary" disabled={bdplusBusy} onclick={fetchBdplusTable}>
+                {bdplusBusy ? "holt Tabelle …" : "BD+-Tabelle holen"}
+              </button>
+            {/if}
+            {#if bdplusNote}<span class="note">{bdplusNote}</span>{/if}
           {:else if session.analysis.bdplus === "vmReady" || session.analysis.bdplus === "tablesReady"}
             BD+ entschlüsselbar
           {:else}

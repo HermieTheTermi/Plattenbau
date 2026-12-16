@@ -240,6 +240,26 @@ fn bluray_set_playlist(disc_id: String, playlist: u32) -> Result<(), String> {
     bluray::obfuscation::set_override(&disc_id, playlist, &path).map_err(|e| e.to_string())
 }
 
+/// Fetch the BD+ conversion table for one disc from the community database.
+#[tauri::command]
+async fn bluray_bdplus_fetch(disc_id: String) -> Result<String, String> {
+    blocking(move || {
+        let paths = bluray::setup::SetupPaths::from_env(None)
+            .ok_or("Ohne APPDATA kann das BD+-Material nicht abgelegt werden.")?;
+        paths.ensure_dirs().map_err(|e| e.to_string())?;
+        let fv = bluray::fvonline::FvOnline::new(bluray::fvonline::DEFAULT_BASE);
+        let table = fv.fetch_bdplus_table(&disc_id).map_err(|e| e.to_string())?;
+        let target = bluray::bdplus::install_table(&paths.convtab_dir(), &table.file_name, &table.bytes)
+            .map_err(|e| e.to_string())?;
+        let name = target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("Tabelle");
+        Ok(format!("BD+-Tabelle gespeichert: {name}."))
+    })
+    .await?
+}
+
 /// Fetch/refresh the community KEYDB on request. Never removes a working file.
 #[tauri::command]
 async fn bluray_keydb_update(meta: State<'_, meta::MetaState>) -> Result<String, String> {
@@ -1026,6 +1046,7 @@ pub fn run() {
             bluray_status,
             bluray_keydb_update,
             bluray_bdplus_state,
+            bluray_bdplus_fetch,
             bluray_diagnostics,
             bluray_set_playlist,
             analyze_source,

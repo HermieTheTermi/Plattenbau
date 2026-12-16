@@ -31,6 +31,10 @@ pub enum FvError {
     Zip(String),
     #[error("Datei zu groß")]
     TooLarge,
+    #[error("keine Tabelle in der Datenbank")]
+    NoTable,
+    #[error("Ungültiger Dateiname: {0}")]
+    BadName(String),
 }
 
 /// What the server answered.
@@ -290,4 +294,90 @@ pub fn lookup_line(text: &str, disc_id: &str) -> Option<String> {
         let id = key_of(line)?;
         (id == want).then(|| line.trim().to_string())
     })
+}
+
+/// BD+ conversion table as delivered by `fv_bdplus.php`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BdPlusDownload {
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// 40 hex characters, optional `0x`, case-insensitive → lowercase id.
+fn normalize_disc_id(disc_id: &str) -> Option<String> {
+    let id = disc_id.trim().to_ascii_lowercase();
+    let id = id.strip_prefix("0x").unwrap_or(&id).to_string();
+    (id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
+}
+
+/// File name libbdplus expects: 32 hex digits of the media key first, at least
+/// 36 characters, ending in `.bin`, no path separators.
+pub fn valid_table_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if name.len() < 36
+        || !lower.ends_with(".bin")
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+    {
+        return false;
+    }
+    name[..32].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn table_file_name(resp: &reqwest::blocking::Response) -> Option<String> {
+    for value in resp.headers().get_all("content-disposition") {
+        let Ok(text) = value.to_str() else { continue };
+        let lower = text.to_ascii_lowercase();
+        let Some(at) = lower.find("filename=") else {
+            continue;
+        };
+        let after = &text[at + "filename=".len()..];
+        let raw = after.split(';').next().unwrap_or(after).trim();
+        let name = raw
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .unwrap_or(raw)
+            .trim();
+        if !name.is_empty() {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
+impl FvOnline {
+    /// Per-disc endpoint for BD+ conversion tables.
+    pub fn bdplus_url(&self, disc_id: &str) -> Result<String, FvError> {
+        let id = normalize_disc_id(disc_id).ok_or_else(|| FvError::BadName("Disc-ID".into()))?;
+        Ok(format!("{}/fv_bdplus.php?discid={id}", self.base))
+    }
+
+    pub fn fetch_bdplus_table(&self, disc_id: &str) -> Result<BdPlusDownload, FvError> {
+        let url = self.bdplus_url(disc_id)?;
+        let resp = self
+            .client
+            .get(&url)
+            .send()
+            .map_err(|e| FvError::Http(e.to_string()))?;
+        match resp.status().as_u16() {
+            200 => {
+                let name =
+                    table_file_name(&resp).ok_or_else(|| FvError::BadName("fehlt".into()))?;
+                if !valid_table_name(&name) {
+                    return Err(FvError::BadName(name));
+                }
+                let bytes = drain(resp)?;
+                if !(2..=4 * 1024 * 1024).contains(&bytes.len()) {
+                    return Err(FvError::Malformed("Tabelle hat unzulässige Größe".into()));
+                }
+                Ok(BdPlusDownload {
+                    file_name: name,
+                    bytes,
+                })
+            }
+            404 => Err(FvError::NoTable),
+            other => Err(FvError::Status(other)),
+        }
+    }
 }

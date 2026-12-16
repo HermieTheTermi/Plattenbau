@@ -425,9 +425,14 @@ nichtleerer `.svm` bereit, `convtab/*.bin` gezählt). Fehlt libbdplus oder passe
 Material, bleibt AACS die Voraussetzung: ohne Schlüssel gewinnt immer `MissingKey`.
 Mit Schlüssel und Standardeinstellung (`bluray_allow_bdplus_risk = true`) werden
 die Titel gelesen und mit `bdplusRisk` plus Warnung markiert; ist der Schalter
-aus, endet die Analyse mit `BdPlusMissing`. Vorhandene VM schlägt Tabellen. Das
-Material wird nicht automatisch geladen, sondern mit `scripts/fetch-bdplus.ps1`
-(-VmArchive/-TableArchive, optional SHA-256) nach `%APPDATA%\bdplus` gebracht;
+aus, endet die Analyse mit `BdPlusMissing`. Vorhandene VM schlägt Tabellen. Beziehungsweise per Knopfdruck (Task_44): `bluray::fvonline::fetch_bdplus_table` holt
+die Tabelle zu einer Disc-ID über `fv_bdplus.php?discid=…` (einziger Per-Disc-Endpunkt
+der FindVUK-Datenbank, 200/400/404/500, ca. 1 MB) und `bdplus::install_table` legt sie
+atomar unter dem Server-Namen `<MediaKey>_<Name>.bin` in `%APPDATA%\bdplus\convtab`
+ab; so findet libbdplus sie (Dateiname beginnt mit den 32 Hex des Media Keys, ≥ 36
+Zeichen, `.bin`). Vorhandene Dateien werden nie überschrieben. Daneben bleibt
+`scripts/fetch-bdplus.ps1` für VM/Tabellen-Archive (-VmArchive/-TableArchive, optional
+SHA-256) als Offline-Weg;
 `bluray_bdplus_state` und der Status zeigen den Zustand. `with_support` setzt
 denselben `PATH` wie AACS. Ein scheinbar erfolgreicher Export ohne BD+-Material
 kann Klötzchen liefern – die Warnung ist deshalb Pflicht.

@@ -144,3 +144,30 @@ impl BdPlusMaterial {
 pub fn with_support(command: CommandSpec, ffmpeg: &Path) -> CommandSpec {
     super::aacs::with_support(command, ffmpeg)
 }
+
+/// Store a fetched conversion table under its media-key file name. Existing
+/// files are never overwritten (they are known-good material).
+pub fn install_table(
+    convtab_dir: &Path,
+    file_name: &str,
+    bytes: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    let bad = |msg: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg);
+    if !super::fvonline::valid_table_name(file_name) {
+        return Err(bad("Dateiname passt nicht zum Schema"));
+    }
+    if !(2..=4 * 1024 * 1024).contains(&bytes.len()) {
+        return Err(bad("Tabelle hat unzulässige Größe"));
+    }
+    let target = convtab_dir.join(file_name);
+    if target.is_file() {
+        return Ok(target);
+    }
+    std::fs::create_dir_all(convtab_dir)?;
+    let mut part = target.as_os_str().to_owned();
+    part.push(".part");
+    let part = std::path::PathBuf::from(part);
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(&part, &target)?;
+    Ok(target)
+}

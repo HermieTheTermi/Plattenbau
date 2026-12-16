@@ -83,6 +83,11 @@ export function blurayBdplusState(): Promise<BdPlusMaterial> {
   return invoke<BdPlusMaterial>("bluray_bdplus_state");
 }
 
+/** Fetch the BD+ conversion table for one disc from the community database. */
+export function blurayBdplusFetch(discId: string): Promise<string> {
+  return invoke<string>("bluray_bdplus_fetch", { discId });
+}
+
 /** Support report; `anonymize` shortens user paths. */
 export function blurayDiagnostics(anonymize: boolean): Promise<string> {
   return invoke<string>("bluray_diagnostics", { anonymize });

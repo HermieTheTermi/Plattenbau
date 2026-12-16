@@ -122,3 +122,12 @@ ohne Tabelle bleibt die Warnung „BD+ erkannt, aber Material fehlt“ stehen.
   2 B–4 MiB): https://code.videolan.org/videolan/libbdplus/-/blob/0.2.0/src/libbdplus/
 - Doom9 libaacs/libbdplus-Thread (Ablage `%APPDATA%\bdplus\convtab`):
   https://forum.doom9.org/showthread.php?t=176924
+
+
+## Erkenntnisse für Folge-Agenten
+
+- `bluray::fvonline`: `BdPlusDownload { file_name, bytes }`, `bdplus_url(disc_id)` (validiert 40 Hex, `0x` optional) → `…/fv_bdplus.php?discid=<id>`, `fetch_bdplus_table(disc_id)` (200 mit `Content-Disposition: filename=…`, 404 → `NoTable` „keine Tabelle in der Datenbank“, andere → `Status`). Dateiname wird gegen das libbdplus-Schema geprüft (`valid_table_name`: ≥ 36 Zeichen, 32 Hex vorn, endet `.bin`, kein `/`, `\` oder `..`), Größe 2 B – 4 MiB. Fehlt der Header `content-disposition` oder der `filename`, ist es `BadName`.
+- `bdplus::install_table(convtab_dir, file_name, bytes) -> io::Result<PathBuf>` prüft Name/Größe erneut, legt den Ordner an, schreibt `.part` + Rename; existierende Dateien gewinnen (kein Überschreiben). `table_state(bdplus_dir)` erwartet den **bdplus-Ordner** und hängt selbst `convtab` an — nicht den convtab-Pfad übergeben.
+- Tauri: `bluray_bdplus_fetch(disc_id)` (async + `blocking`), in `invoke_handler` registriert; `tests/tauri_commands.rs` listet ihn jetzt mit. Frontend: `blurayBdplusFetch(discId)` in `api.ts`, Knopf „BD+-Tabelle holen“ in `NewDisc.svelte` nur bei `bdplus === "neededButUnavailable"` und bekannter Disc-ID, Meldung darunter; Test in `tests/ui/NewDiscBluray.test.ts` (Mock um `blurayBdplusFetch` ergänzt).
+- `npm run format` (Prettier) formatiert auch Markdown (z. B. `AUDIT-kopierschutz.md`) — das ist gewollt, `format:check` war vorher nicht grün für neue Dateien.
+- Tests: `tests/bdplus_table.rs` (4) mit `TestServer`; 2-MiB-Tabellenbytes im Speicher sind okay.

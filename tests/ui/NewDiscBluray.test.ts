@@ -20,12 +20,19 @@ vi.mock("../../src/lib/api", () => ({
   onExportProgress: vi.fn().mockResolvedValue(() => {}),
   blurayStatus: vi.fn(),
   blurayKeydbUpdate: vi.fn().mockResolvedValue("ok"),
+  blurayBdplusFetch: vi.fn().mockResolvedValue("BD+-Tabelle gespeichert: x.bin."),
   bluraySetPlaylist: vi.fn().mockResolvedValue(undefined),
   getSettings: vi.fn().mockResolvedValue({ blurayLegalAck: false }),
   saveSettings: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { analyzeSource, blurayStatus, getSettings, saveSettings } from "../../src/lib/api";
+import {
+  analyzeSource,
+  blurayBdplusFetch,
+  blurayStatus,
+  getSettings,
+  saveSettings,
+} from "../../src/lib/api";
 
 function title(n: number, patch: Partial<Title> = {}): Title {
   return {
@@ -128,6 +135,20 @@ describe("NewDisc – Blu-ray", () => {
     expect(screen.getByText(/BD\+ ohne Material/)).toBeTruthy();
     expect(screen.getByText(/0123456789abcdef/)).toBeTruthy();
     expect(screen.getByText("AACS")).toBeTruthy();
+  });
+
+  it("holt die BD+-Tabelle auf Knopfdruck", async () => {
+    session.analysis = analysis({ bdplus: "neededButUnavailable" });
+    session.targetDir = "F:\\Archiv";
+    render(NewDisc);
+    const btn = await screen.findByRole("button", { name: "BD+-Tabelle holen" });
+    await fireEvent.click(btn);
+    await vi.waitFor(() =>
+      expect(vi.mocked(blurayBdplusFetch)).toHaveBeenCalledWith(
+        "0123456789abcdef0123456789abcdef01234567",
+      ),
+    );
+    expect(await screen.findByText(/BD\+-Tabelle gespeichert/)).toBeTruthy();
   });
 
   it("kennzeichnet eine fremde disc.inf am Disc-Kopf", async () => {

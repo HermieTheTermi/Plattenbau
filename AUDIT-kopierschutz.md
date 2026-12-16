@@ -7,30 +7,30 @@ Nur Analyse, kein Eingriff in den Code.
 
 ### DVD
 
-| Schutzsystem | Status | Beleg im Code |
-| --- | --- | --- |
-| CSS | entschlüsselt, libdvdcss statisch + `libdvdcss-2.dll`, Methoden `default` → `key` → `title` | `core/src/dvd/mod.rs`, `core/src/dvd/css.rs` |
-| RCE (Region-Check-Schutz) | über libdvdcss erledigt | `core/src/dvd/mod.rs` |
-| Regionalcode | beim Rippen irrelevant, libdvdcss prüft nicht | `docs/bluray.md` |
-| ARccOS / PuppetLock / RipGuard | Erkennung, fehlertolerantes Lesen, sektorgenaue Rettung | `core/src/drives.rs`, `core/src/rescue/*`, `core/src/dvd/css.rs` |
-| CORE X2 | nur generische Fehlertoleranz, keine eigene Erkennung | – |
-| UOPs, APS, CPPM/CPRM, DVD-VR | nicht behandelt | – |
+| Schutzsystem                   | Status                                                                                      | Beleg im Code                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| CSS                            | entschlüsselt, libdvdcss statisch + `libdvdcss-2.dll`, Methoden `default` → `key` → `title` | `core/src/dvd/mod.rs`, `core/src/dvd/css.rs`                     |
+| RCE (Region-Check-Schutz)      | über libdvdcss erledigt                                                                     | `core/src/dvd/mod.rs`                                            |
+| Regionalcode                   | beim Rippen irrelevant, libdvdcss prüft nicht                                               | `docs/bluray.md`                                                 |
+| ARccOS / PuppetLock / RipGuard | Erkennung, fehlertolerantes Lesen, sektorgenaue Rettung                                     | `core/src/drives.rs`, `core/src/rescue/*`, `core/src/dvd/css.rs` |
+| CORE X2                        | nur generische Fehlertoleranz, keine eigene Erkennung                                       | –                                                                |
+| UOPs, APS, CPPM/CPRM, DVD-VR   | nicht behandelt                                                                             | –                                                                |
 
 ### Blu-ray / UHD
 
-| Schutzsystem | Status | Beleg im Code |
-| --- | --- | --- |
-| AACS 1.0 | Disc-ID = SHA-1 über `AACS/Unit_Key_RO.inf`, VUK/Unit-Keys aus KEYDB, libaacs | `core/src/bluray/aacs.rs`, `keydb.rs`, `mod.rs` |
-| KEYDB | Parser, Zusammenfassung, manueller Komplett-Download (ZIP, 66 MB, 190k Einträge), atomares Ersetzen | `core/src/bluray/keydb.rs`, `setup.rs` |
-| BD+ | Erkennung über `BDSVM/*.svm`, Material-Status (VM `vm0` / Tabellen `convtab`), libbdplus, Warnung bei fehlendem Material | `core/src/bluray/bdplus.rs` |
-| BD+-Generation | **keine** Prüfung, kein Abruf von `bdplus_get_code_gen` | – |
-| Playlist-Verschleierung / Screen Pass | Heuristik (Gruppen gleich langer Playlists), `disc.inf`, HDMV-`PlayPL`-Befehle aus `MovieObject.bdmv`, Handauswahl + Overrides in `playlists.json` | `core/src/bluray/obfuscation.rs` |
-| BD-J | wird nicht ausgeführt (kein Java) | `docs/bluray.md` |
-| UHD / AACS 2.x | Erkennung über MKB-Typ / `Content000.cer`, Bus-Encryption-Gate, Unit-Key-Lookup, LibreDrive-Zustand nur über MakeMKV-Robotmeldungen | `core/src/bluray/uhd.rs` |
-| MakeMKV | optionales Backend `auto` / `libbluray` / `makemkv`, Info- und Rip-Kommandos | `core/src/bluray/makemkv.rs` |
-| Laufende Entschlüsseler (AnyDVD, Passkey, Xreveal, DVDFab) | Erkennung + „transparent lesen“ über `BluraySegments` | `core/src/bluray/decrypter.rs` |
-| ISO | nur Öffnen über FFmpeg, Playlists ≥ 3 min, **keine Disc-ID**, kein AACS-/BD+/UHD-Preflight, keine Kapitel/Sprachen | `core/src/source/mod.rs` Z. 1612 ff., `core/src/bluray/mod.rs` Z. 430 |
-| 3D / MVC | 3D-Marker in der Struktur, kein Export | `core/src/bluray/mod.rs` Z. 547 |
+| Schutzsystem                                               | Status                                                                                                                                             | Beleg im Code                                                         |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| AACS 1.0                                                   | Disc-ID = SHA-1 über `AACS/Unit_Key_RO.inf`, VUK/Unit-Keys aus KEYDB, libaacs                                                                      | `core/src/bluray/aacs.rs`, `keydb.rs`, `mod.rs`                       |
+| KEYDB                                                      | Parser, Zusammenfassung, manueller Komplett-Download (ZIP, 66 MB, 190k Einträge), atomares Ersetzen                                                | `core/src/bluray/keydb.rs`, `setup.rs`                                |
+| BD+                                                        | Erkennung über `BDSVM/*.svm`, Material-Status (VM `vm0` / Tabellen `convtab`), libbdplus, Warnung bei fehlendem Material                           | `core/src/bluray/bdplus.rs`                                           |
+| BD+-Generation                                             | **keine** Prüfung, kein Abruf von `bdplus_get_code_gen`                                                                                            | –                                                                     |
+| Playlist-Verschleierung / Screen Pass                      | Heuristik (Gruppen gleich langer Playlists), `disc.inf`, HDMV-`PlayPL`-Befehle aus `MovieObject.bdmv`, Handauswahl + Overrides in `playlists.json` | `core/src/bluray/obfuscation.rs`                                      |
+| BD-J                                                       | wird nicht ausgeführt (kein Java)                                                                                                                  | `docs/bluray.md`                                                      |
+| UHD / AACS 2.x                                             | Erkennung über MKB-Typ / `Content000.cer`, Bus-Encryption-Gate, Unit-Key-Lookup, LibreDrive-Zustand nur über MakeMKV-Robotmeldungen                | `core/src/bluray/uhd.rs`                                              |
+| MakeMKV                                                    | optionales Backend `auto` / `libbluray` / `makemkv`, Info- und Rip-Kommandos                                                                       | `core/src/bluray/makemkv.rs`                                          |
+| Laufende Entschlüsseler (AnyDVD, Passkey, Xreveal, DVDFab) | Erkennung + „transparent lesen“ über `BluraySegments`                                                                                              | `core/src/bluray/decrypter.rs`                                        |
+| ISO                                                        | nur Öffnen über FFmpeg, Playlists ≥ 3 min, **keine Disc-ID**, kein AACS-/BD+/UHD-Preflight, keine Kapitel/Sprachen                                 | `core/src/source/mod.rs` Z. 1612 ff., `core/src/bluray/mod.rs` Z. 430 |
+| 3D / MVC                                                   | 3D-Marker in der Struktur, kein Export                                                                                                             | `core/src/bluray/mod.rs` Z. 547                                       |
 
 ### Prüfstand
 
