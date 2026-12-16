@@ -192,3 +192,13 @@ Vermutungen angezeigt:
   https://forum.doom9.org/showthread.php?t=184373
 - DVDFab-Funktionsliste (Bus Encryption, AACS MKB):
   https://www.dvdfab.cn/passkey.htm
+
+
+## Erkenntnisse für Folge-Agenten
+
+- MKB-Record: `10 00 00 0C` | Typ BE32 @4 | Version BE32 @8 (12 B). Typen: `0x00041003` AACS 1, `0x48141003` AACS 2.0, `0x48151003` AACS 2.1; alles andere AACS 1; Datei ohne Record → `Unknown`. `MkbHeader.aacs_version: AacsVersion`, Hilfstypen `ContentCert`, `content_cert_bytes(&[u8])`, `content_cert(root)`; `BlurayDiscInfo.aacs_version`/`bus_encryption_enabled` füllen `inspect` und `inspect_iso`.
+- `UhdInfo.mkb_version` ist die Umbenennung von `aacs_version` (MKB-Version, z. B. 0x52→82). `uhd::bus_risk(enabled, libredrive, unit_keys_known, rdk_cached, capable)`: mit Zertifikat `BEE && !LibreDrive && !rdk && capable != Some(false)`; ohne Zertifikat alte Regel `!unit_keys && !LibreDrive`. In `source/mod.rs` gilt das Gate `u.bus_encryption_risk || (!u.unit_keys_known && libredrive != Available)` — ein UHD ohne BEE-Flag, aber ohne Unit Keys, wird weiter abgelehnt (der alte ISO-Test prüft das mit `Content000.cer = [0x10,0x00]`), damit der frühere Test nicht abgeschwächt werden musste.
+- `setup::rdk_cached(cache_home, drive_cert_hash, disc_id)` prüft `<cache_home>/aacs/rdk/<hash>/<id>` (16 Bytes, beide 40 Hex). Die Analyse nutzt es nicht (kein Laufwerk/Zertifikat-Hash vorhanden): `read_data_key_cached = false`, `bus_encryption_capable = None`.
+- Der MKBv82-Hinweis kommt jetzt aus beiden Analyse-Zweigen (Ordner/ISO) anhand `info.mkb_version` und gilt für jede Blu-ray; im UHD-Block wurde er entfernt (keine Dopplung). Text: „MKBv82 erkannt … MakeMKV aktualisieren (≥ 1.18.0) oder KEYDB-Eintrag nutzen“.
+- Bestehende Tests angepasst (nur Umbenennung/Text, kein Abschwächen): `tests/uhd.rs` (`aacs_version`→`mkb_version`, Hinweistext „MKBv82“), `tests/aacs_real_layout.rs`, `tests/bluray_capability.rs` (UhdInfo-Literal), `tests/ui/NewDiscBluray.test.ts` (`mkbVersion`). Frontend: `types.ts` `mkbVersion` + optionale neue Felder.
+- `AacsVersion` ist nicht serialisiert; das Frontend sieht nur `mkb_version` und die neuen BEE-Felder.

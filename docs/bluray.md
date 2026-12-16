@@ -181,7 +181,7 @@ fehlende Schlüssel kein Fehler von Plattenbau sind.
   vorbei. Ein öffentliches AACS2-Host-Zertifikat gibt es nicht.
 - **LibreDrive** ist eine MakeMKV-Funktion; sie schaltet u. a. Bus Encryption
   ab und erlaubt UHD-Rohzugriff. Sie ist nicht als freie Bibliothek verfügbar.
-- **AACS v82** (seit Frühjahr 2025) wird von MakeMKV nicht überall unterstützt;
+- **MKBv82** (Marktbezeichnung „AACS v82“, seit Frühjahr 2025) wird von MakeMKV nicht überall unterstützt;
   die Lage ändert sich. UHD bleibt experimentell.
 - **Playlist-Verschleierung** löst DVDFab/AnyDVD über die BD-J-Ausführung; freie
   Wege brauchen Heuristik, `disc.inf` oder manuelle Wahl.
@@ -293,18 +293,26 @@ Unit Key wird in derselben KEYDB gesucht, die auch libaacs benutzt: Pfad aus
 den Einstellungen, sonst `%APPDATA%\aacs`, sonst `%ProgramData%\aacs`
 (`uhd::inspect_resolved`).
 
-- **Nur zwei Wege gelten als gangbar:** LibreDrive-Laufwerk (MakeMKV schaltet
-  Bus Encryption ab) oder ein Unit Key für die Disc in der KEYDB. Fehlt beides,
-  endet die Analyse mit `BlurayProtected(BusEncryption)` statt mit Datenmüll.
-  `auto` nutzt bei UHD MakeMKV, sobald es installiert ist, und nur sonst den
-  freien Weg mit Unit Keys. ISO bleibt bei libbluray; MakeMKV öffnet keine
-  Images.
-- **Bus Encryption** liefert ohne Read Data Key verschlüsselte Sektoren. Das
-  RDK-Caching in KEYDB/libaacs ist ein Glücksfall, kein Plan. LibreDrive umgeht
-  das Problem. Viele Laufwerke brauchen dafür einen Firmware-Flash (etwa MT1959
-  auf BU40N 1.03MK) und `SDF.bin`-Mikrocode; das ist Nutzerarbeit.
-- **AACS v82** (seit 2025) kann je nach MakeMKV-/libaacs-Version scheitern. Die
-  Analyse warnt gesondert, statt in einen Hänger zu laufen.
+- **AACS-Stand korrekt benennen (Task_46):** Das MKB-Typfeld unterscheidet
+  AACS 1 (z. B. `0x00041003`) von AACS 2.0 (`0x48141003`) und 2.1 (`0x48151003`)
+  (`bluray::AacsVersion`); das MKB-Versionfeld (`0x52` → 82) ist davon
+  unabhängig und heißt jetzt überall `mkb_version`. Warnungen sagen „MKBv82“
+  statt „AACS v82“ und gelten für jede Blu-ray, nicht nur UHD.
+- **Bus Encryption (BEE):** Das Flag steht in `AACS/Content000.cer` Byte 1
+  Bit 7 (nicht signaturgeprüft gelesen, `bluray::content_cert`). Unit Keys
+  (VUK/CPS) aufheben Bus Encryption **nicht** — `uhd::bus_risk` setzt das Risiko
+  als `BEE && kein LibreDrive && kein RDK-Cache && Laufwerk nicht nachweislich
+BEE-fähig`. Ohne Zertifikat bleibt die alte vorsichtige Regel (Risiko, solange
+  Unit Keys fehlen). Die Analyse lehnt ab (`BlurayProtected(BusEncryption)`),
+  wenn das Risiko besteht oder die Disc UHD ist und weder Unit Keys noch
+  LibreDrive da sind. `auto` nutzt bei UHD MakeMKV, sobald es installiert ist.
+- **RDK-Cache:** libaacs legt Read Data Keys unter
+  `<cache_home>/aacs/rdk/<40-Hex-Hash des Laufwerkszertifikats>/<Disc-ID>` ab
+  (16 Bytes). `setup::rdk_cached` prüft das; die Analyse fragt es noch nicht ab
+  (`read_data_key_cached: false`, `bus_encryption_capable: None`), weil sie
+  weder Laufwerk noch Zertifikat hash. Viele Laufwerke brauchen für LibreDrive
+  einen Firmware-Flash (etwa MT1959 auf BU40N 1.03MK) und `SDF.bin`-Mikrocode;
+  das ist Nutzerarbeit.
 - **HDR:** Remux ist der Standard und erhält HDR10, HDR10+-Metadaten und die
   Dolby-Vision-RPU. Eine Neukodierung setzt `p010le`, `main10` und
   BT.2020/smpte2084, kann dynamisches HDR aber verlieren; die Warnung nennt

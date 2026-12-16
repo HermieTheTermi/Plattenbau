@@ -106,7 +106,7 @@ fn reads_aacs_version_and_hdr_information() {
     let root = br_folder("uhd-info");
     mkb(&root, 0x52);
     let info = uhd::inspect_with(&root, None).unwrap();
-    assert_eq!(info.aacs_version, Some(82));
+    assert_eq!(info.mkb_version, Some(82));
 
     assert_eq!(uhd::hdr_of("smpte2084", ""), Some(HdrFormat::Hdr10));
     assert_eq!(uhd::hdr_of("arib-std-b67", ""), Some(HdrFormat::Hlg));
@@ -154,7 +154,7 @@ fn libredrive_state_comes_from_makemkv_messages() {
 
 #[test]
 fn aacs_v82_gets_its_own_hint() {
-    assert!(uhd::v82_hint(Some(82)).unwrap().contains("AACS v82"));
+    assert!(uhd::v82_hint(Some(82)).unwrap().contains("MKBv82"));
     assert!(uhd::v82_hint(Some(0x52)).is_some());
     assert!(uhd::v82_hint(Some(68)).is_none());
 }

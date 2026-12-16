@@ -293,3 +293,24 @@ pub fn download_keydb(http: &HttpClient, url: &str, stale_days: u64, path: &Path
         Err(e) => KeydbUpdate::Failed(e.to_string()),
     }
 }
+
+/// Does libaacs' Read Data Key cache hold a key for this drive/disc pair?
+///
+/// libaacs stores RDK files as `<cache_home>/aacs/rdk/<40 hex drive cert
+/// hash>/<40 hex disc id>` with exactly 16 bytes. `cache_home` is the platform
+/// cache folder libaacs uses for `aacs/` (Windows: `%LOCALAPPDATA%`-style
+/// folder from `file_get_cache_home`, not `%APPDATA%`).
+pub fn rdk_cached(cache_home: &std::path::Path, drive_cert_hash: &str, disc_id: &str) -> bool {
+    let is_hex40 = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if !is_hex40(drive_cert_hash) || !is_hex40(disc_id) {
+        return false;
+    }
+    let path = cache_home
+        .join("aacs")
+        .join("rdk")
+        .join(drive_cert_hash.to_ascii_lowercase())
+        .join(disc_id.to_ascii_lowercase());
+    std::fs::metadata(path)
+        .map(|m| m.is_file() && m.len() == 16)
+        .unwrap_or(false)
+}

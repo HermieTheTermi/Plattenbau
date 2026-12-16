@@ -222,9 +222,14 @@ export interface SourceAnalysis {
 
 /** Mirrors `plattenbau_core::bluray::uhd::UhdInfo`. */
 export interface UhdInfo {
-  aacsVersion: number | null;
+  /** MKB version (`0x52` → 82), not an AACS handbook version. */
+  mkbVersion: number | null;
   busEncryptionRisk: boolean;
   unitKeysKnown: boolean;
+  /** Bus-Encryption flag of Content000.cer; null without certificate. */
+  busEncryptionEnabled?: boolean | null;
+  readDataKeyCached?: boolean;
+  busEncryptionCapable?: boolean | null;
   libredrive: "available" | "unavailable" | "unknown";
   hdr: "hdr10" | "hdr10Plus" | "dolbyVision" | "hlg" | null;
 }

@@ -53,9 +53,12 @@ fn level_never_claims_more_than_installed() {
 fn uhd_level_needs_libredrive_or_unit_keys() {
     use plattenbau_core::bluray::uhd::{LibreDriveState, UhdInfo};
     let uhd = |libredrive, keys| UhdInfo {
-        aacs_version: Some(82),
+        mkb_version: Some(82),
         bus_encryption_risk: false,
         unit_keys_known: keys,
+        bus_encryption_enabled: None,
+        read_data_key_cached: false,
+        bus_encryption_capable: None,
         libredrive,
         hdr: None,
     };

@@ -59,6 +59,11 @@ pub struct BlurayDiscInfo {
     pub has_disc_inf: bool,
     /// BD+ code generation and date from the SVM header (Task_45).
     pub bdplus_code: Option<bdplus::BdPlusCode>,
+    /// AACS generation named by the MKB type (`None` without a typed MKB head).
+    pub aacs_version: Option<AacsVersion>,
+    /// Bus-Encryption flag of `AACS/Content000.cer` (byte 1 bit 7); `None`
+    /// without a readable content certificate. Not signature-checked here.
+    pub bus_encryption_enabled: Option<bool>,
 }
 
 /// True when `path` is a Blu-ray root (or the `BDMV` folder itself).
@@ -81,6 +86,8 @@ pub fn inspect(root: &Path) -> BlurayDiscInfo {
         disc_id: disc_id(root).map(hex),
         has_disc_inf: root.join(DISC_INF).is_file(),
         bdplus_code: bdplus::code_from_disc(root),
+        aacs_version: mkb_header(root).map(|h| h.aacs_version),
+        bus_encryption_enabled: content_cert(root).and_then(|c| c.bus_encryption_enabled),
     }
 }
 
@@ -143,6 +150,13 @@ pub fn inspect_iso(path: &Path) -> Option<BlurayDiscInfo> {
             .ok()
             .flatten()
             .and_then(|b| bdplus::code_from_bytes(&b)),
+        aacs_version: mkb.as_ref().map(|h| h.aacs_version),
+        bus_encryption_enabled: img
+            .read_file_limited(CONTENT_CERT_FILE, 2)
+            .ok()
+            .flatten()
+            .map(|b| content_cert_bytes(&b).bus_encryption_enabled)
+            .unwrap_or(None),
     })
 }
 
@@ -169,12 +183,32 @@ pub enum AacsGeneration {
     Aacs2,
 }
 
+/// AACS handbook generation named by the MKB type — not the MKB version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AacsVersion {
+    Aacs1,
+    Aacs20,
+    Aacs21,
+    /// MKB head without a known type (bare version file or short file).
+    Unknown,
+}
+
 /// Head of `AACS/MKB_RO.inf`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MkbHeader {
     pub version: u16,
     /// `None` when the file does not start with a Type-and-Version record.
     pub generation: Option<AacsGeneration>,
+    /// `Aacs20`/`Aacs21` for the category-C MKB types, else `Aacs1`/`Unknown`.
+    pub aacs_version: AacsVersion,
+}
+
+/// Content certificate facts of `AACS/Content000.cer` (no signature check).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ContentCert {
+    pub generation: Option<AacsGeneration>,
+    /// Byte 1 bit 7: bus encryption enabled flag.
+    pub bus_encryption_enabled: Option<bool>,
 }
 
 /// First record of a real MKB: record type 0x10, record length 12.
@@ -203,6 +237,11 @@ pub fn mkb_header_bytes(head: &[u8]) -> Option<MkbHeader> {
     if head.len() >= 12 && head[..4] == MKB_TYPE_AND_VERSION {
         let kind = u32::from_be_bytes([head[4], head[5], head[6], head[7]]);
         let version = u32::from_be_bytes([head[8], head[9], head[10], head[11]]);
+        let aacs_version = match kind {
+            0x4814_1003 => AacsVersion::Aacs20,
+            0x4815_1003 => AacsVersion::Aacs21,
+            _ => AacsVersion::Aacs1,
+        };
         return Some(MkbHeader {
             version: u16::try_from(version).unwrap_or(u16::MAX),
             generation: Some(if MKB_TYPES_AACS2.contains(&kind) {
@@ -210,11 +249,13 @@ pub fn mkb_header_bytes(head: &[u8]) -> Option<MkbHeader> {
             } else {
                 AacsGeneration::Aacs1
             }),
+            aacs_version,
         });
     }
     (head.len() >= 4).then(|| MkbHeader {
         version: u16::from_be_bytes([head[2], head[3]]),
         generation: None,
+        aacs_version: AacsVersion::Unknown,
     })
 }
 
@@ -241,6 +282,28 @@ pub fn content_cert_generation_bytes(bytes: &[u8]) -> Option<AacsGeneration> {
         0x10 => Some(AacsGeneration::Aacs2),
         _ => None,
     }
+}
+
+/// Generation and bus-encryption flag from the first bytes of `Content000.cer`.
+pub fn content_cert_bytes(bytes: &[u8]) -> ContentCert {
+    ContentCert {
+        generation: content_cert_generation_bytes(bytes),
+        bus_encryption_enabled: bytes.get(1).map(|b| b & 0x80 != 0),
+    }
+}
+
+/// `AACS/Content000.cer` of a folder, if readable.
+pub fn content_cert(root: &Path) -> Option<ContentCert> {
+    let mut head = [0u8; 2];
+    let mut file = File::open(root.join(CONTENT_CERT_FILE)).ok()?;
+    let mut filled = 0;
+    while filled < head.len() {
+        match file.read(&mut head[filled..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => filled += n,
+        }
+    }
+    (filled >= 1).then(|| content_cert_bytes(&head[..filled]))
 }
 
 /// SHA-1 over `AACS/Unit_Key_RO.inf`.

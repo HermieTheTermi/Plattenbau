@@ -35,9 +35,18 @@ pub enum LibreDriveState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UhdInfo {
-    pub aacs_version: Option<u16>,
+    /// MKB version (hex digits read as decimal, e.g. `0x52` → 82). Not an
+    /// AACS handbook version — see `bluray::AacsVersion` for that.
+    pub mkb_version: Option<u16>,
     pub bus_encryption_risk: bool,
     pub unit_keys_known: bool,
+    /// Bus-Encryption flag of `Content000.cer`; `None` without a certificate.
+    pub bus_encryption_enabled: Option<bool>,
+    /// libaacs' Read Data Key cache holds a key for this drive/disc pair.
+    pub read_data_key_cached: bool,
+    /// MMC feature tells whether the drive can do Bus Encryption; `None` when
+    /// the drive was not queried (inspection never talks to the drive).
+    pub bus_encryption_capable: Option<bool>,
     pub libredrive: LibreDriveState,
     /// HDR of the first title, filled after probing.
     #[serde(default)]
@@ -99,6 +108,26 @@ fn all_zero(path: &Path) -> bool {
     !bytes.is_empty() && bytes.iter().all(|b| *b == 0)
 }
 
+/// Bus-Encryption risk. Unit Keys (VUK/CPS) never lift Bus Encryption (BEE);
+/// they only decrypt without AACS. Only a clean MMC flag disables the risk.
+///
+/// Without a content certificate (flag unknown) the old conservative rule is
+/// kept: unsolved Unit Keys are treated as a risk.
+pub fn bus_risk(
+    enabled: Option<bool>,
+    libredrive: LibreDriveState,
+    unit_keys_known: bool,
+    rdk_cached: bool,
+    capable: Option<bool>,
+) -> bool {
+    match enabled {
+        Some(bee) => {
+            bee && libredrive != LibreDriveState::Available && !rdk_cached && capable != Some(false)
+        }
+        None => !unit_keys_known && libredrive != LibreDriveState::Available,
+    }
+}
+
 /// UHD facts for a disc, with the KEYDB used for Unit Key lookup.
 pub fn inspect_with(root: &Path, keydb_path: Option<&Path>) -> Option<UhdInfo> {
     if !is_uhd(root) {
@@ -109,10 +138,14 @@ pub fn inspect_with(root: &Path, keydb_path: Option<&Path>) -> Option<UhdInfo> {
         (Some(id), Some(path)) => keydb::has_unit_keys(path, id),
         _ => false,
     };
+    let bee = info.bus_encryption_enabled;
     Some(UhdInfo {
-        aacs_version: info.mkb_version,
-        bus_encryption_risk: !unit_keys_known,
+        mkb_version: info.mkb_version,
+        bus_encryption_risk: bus_risk(bee, LibreDriveState::Unknown, unit_keys_known, false, None),
         unit_keys_known,
+        bus_encryption_enabled: bee,
+        read_data_key_cached: false,
+        bus_encryption_capable: None,
         libredrive: LibreDriveState::Unknown,
         hdr: None,
     })
@@ -128,10 +161,13 @@ pub fn inspect_iso_with(path: &Path, keydb_path: Option<&Path>) -> Option<UhdInf
         .flatten()
         .and_then(|b| super::mkb_header_bytes(&b))
         .and_then(|h| h.generation);
-    let cert = img.read_file_limited(CONTENT_CERT_FILE, 1).ok().flatten();
+    let cert = img.read_file_limited(CONTENT_CERT_FILE, 2).ok().flatten();
     let cert_gen = cert
         .as_deref()
         .and_then(super::content_cert_generation_bytes);
+    let bee = cert
+        .as_deref()
+        .and_then(|b| super::content_cert_bytes(b).bus_encryption_enabled);
     let unit = img
         .read_file_limited(UNIT_KEY_FILE, 64 * 1024)
         .ok()
@@ -145,9 +181,12 @@ pub fn inspect_iso_with(path: &Path, keydb_path: Option<&Path>) -> Option<UhdInf
         _ => false,
     };
     Some(UhdInfo {
-        aacs_version: info.mkb_version,
-        bus_encryption_risk: !unit_keys_known,
+        mkb_version: info.mkb_version,
+        bus_encryption_risk: bus_risk(bee, LibreDriveState::Unknown, unit_keys_known, false, None),
         unit_keys_known,
+        bus_encryption_enabled: bee,
+        read_data_key_cached: false,
+        bus_encryption_capable: None,
         libredrive: LibreDriveState::Unknown,
         hdr: None,
     })
@@ -217,6 +256,6 @@ pub fn libredrive_state(events: &[RobotEvent]) -> LibreDriveState {
 pub fn v82_hint(version: Option<u16>) -> Option<String> {
     let v = version?;
     (v >= 0x52).then(|| {
-        "AACS v82 erkannt: nicht jede MakeMKV-/libaacs-Version kann diese Disc lesen. Aktualisieren Sie zuerst das Backend.".to_string()
+        "MKBv82 erkannt: nicht jede MakeMKV-/libaacs-Version kann diese Disc lesen. MakeMKV aktualisieren (≥ 1.18.0) oder KEYDB-Eintrag nutzen.".to_string()
     })
 }

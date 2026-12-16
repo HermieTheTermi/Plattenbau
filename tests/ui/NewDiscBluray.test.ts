@@ -188,7 +188,7 @@ describe("NewDisc – Blu-ray", () => {
   it("kennzeichnet UHD samt HDR-Format", async () => {
     session.analysis = analysis({
       uhd: {
-        aacsVersion: 82,
+        mkbVersion: 82,
         busEncryptionRisk: false,
         unitKeysKnown: false,
         libredrive: "available",

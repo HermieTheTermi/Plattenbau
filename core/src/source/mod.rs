@@ -1650,6 +1650,9 @@ pub fn analyze_source_options(
                 {
                     warnings.push(note);
                 }
+                if let Some(hint) = crate::bluray::uhd::v82_hint(info.mkb_version) {
+                    warnings.push(hint);
+                }
                 let prepared = crate::bluray::aacs::prepare_iso(
                     root,
                     info.disc_id.clone(),
@@ -1683,16 +1686,16 @@ pub fn analyze_source_options(
                     );
                 }
                 if let Some(u) = read_uhd_iso_info(root, options) {
-                    if u.bus_encryption_risk {
+                    if u.bus_encryption_risk
+                        || (!u.unit_keys_known
+                            && u.libredrive != crate::bluray::uhd::LibreDriveState::Available)
+                    {
                         return Err(SourceError::BlurayProtected {
                             disc_id,
                             reason: BlurayProtectionReason::BusEncryption,
                         });
                     }
                     warnings.push("UHD-Blu-ray erkannt (experimentell).".into());
-                    if let Some(hint) = crate::bluray::uhd::v82_hint(u.aacs_version) {
-                        warnings.push(hint);
-                    }
                     uhd_info = Some(u);
                 }
             } else {
@@ -1735,6 +1738,9 @@ pub fn analyze_source_options(
             {
                 warnings.push(note);
             }
+            if let Some(hint) = crate::bluray::uhd::v82_hint(info.mkb_version) {
+                warnings.push(hint);
+            }
             if let Some(mut u) = read_uhd_info(root, options) {
                 if let Some(exe) = options.makemkv_exe.as_deref()
                     && folder
@@ -1742,8 +1748,6 @@ pub fn analyze_source_options(
                     u.libredrive =
                         crate::bluray::uhd::libredrive_state(&libredrive_events(runner, exe));
                 }
-                u.bus_encryption_risk = !u.unit_keys_known
-                    && u.libredrive != crate::bluray::uhd::LibreDriveState::Available;
                 if (u.bus_encryption_risk
                     || u.libredrive == crate::bluray::uhd::LibreDriveState::Available)
                     && options.backend != crate::bluray::makemkv::Backend::Libbluray
@@ -1755,16 +1759,16 @@ pub fn analyze_source_options(
                         .push("UHD: über MakeMKV entschlüsselt (experimentell).".into());
                     return Ok(a);
                 }
-                if u.bus_encryption_risk {
+                if u.bus_encryption_risk
+                    || (!u.unit_keys_known
+                        && u.libredrive != crate::bluray::uhd::LibreDriveState::Available)
+                {
                     return Err(SourceError::BlurayProtected {
                         disc_id: info.disc_id,
                         reason: BlurayProtectionReason::BusEncryption,
                     });
                 }
                 warnings.push("UHD-Blu-ray erkannt (experimentell).".into());
-                if let Some(hint) = crate::bluray::uhd::v82_hint(u.aacs_version) {
-                    warnings.push(hint);
-                }
                 uhd_info = Some(u);
             }
             let playlist_langs = read_bluray_titles(
