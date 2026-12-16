@@ -11,7 +11,7 @@ Plattenbau ist ein Windows-Desktopprogramm (Rust + Tauri), mit dem eine private 
 **Zielgruppe:** Ein einzelner Privatnutzer unter Windows ohne Fachkenntnisse zu Video-Codecs, der seine eigene DVD-/Blu-ray-Sammlung digitalisieren möchte. Die Oberfläche muss deshalb verständliche Standardwerte und klare Meldungen bieten.
 
 **Nicht-Ziele:**
-- ISO-Abbilder als *Ausgabe*, Untertitel-OCR (DVD-Bilduntertitel bleiben Bilduntertitel), BD-J-Menüs, Cinavia-Entfernung, eigener Filtertreiber.
+- Untertitel-OCR (DVD-Bilduntertitel bleiben Bilduntertitel), BD-J-Menüs, Cinavia-Entfernung, eigener Filtertreiber. ISO-Abbilder als Ausgabe standen hier ursprünglich als Nicht-Ziel; mit Task_52 (Phase 6) werden entschlüsselte Blu-ray-Strukturen wieder als ISO geschrieben.
 - Kostenpflichtige Metadatenquellen (z. B. TheTVDB mit Abo) – die Provider-Architektur soll sie aber später ermöglichen.
 - macOS/Linux, eigener Mediaplayer, Mediaserver-Funktionen.
 
@@ -22,6 +22,8 @@ Plattenbau ist ein Windows-Desktopprogramm (Rust + Tauri), mit dem eine private 
 Stand: 2026-12-16 - **Phase 1 (DVD) abgeschlossen**: alle 19 Tasks erledigt (Nachträge: Task_17 CSS-Entschlüsselung, Task_18 nicht lesbare Titel & manuelle Benennung, Task_19 deutsche Titel über Wikidata). **Phase 2 (Blu-ray/UHD)** ist als Task_20-31 angelegt; Task_20 (Erkennung und Fähigkeitsstatus), Task_21 (Playlists lesen), Task_22 (Schlüsselbibliotheken, KEYDB-Abruf), Task_23 (AACS entschlüsseln), Task_24 (BD+), Task_25 (Verschleierung auflösen), Task_26 (Blu-ray-Oberfläche), Task_27 (DVD-Strukturschutz), Task_28 (Prüfmatrix, Diagnose, Kurzhinweis) und Task_29 (MakeMKV als optionales Backend) sowie Task_30 (UHD, experimentell) und Task_31 (Hintergrund-Entschlüsseler) sind erledigt. **Phase 3 (Rettungsmodus für verkratzte Discs)**: Task_32-34 erledigt (Task_34 auf Wunsch des Nutzers vor der Prüfung mit echter verkratzter Disc umgesetzt, Version 0.5.0). **Phase 4 (Bedienkomfort, Nutzernotizen vom 2026-12-03)**: Task_35-40 – Serie/Film erkennen (erledigt), bessere Episodenzuordnung (erledigt), Knöpfe auf „Neue Disc“ (erledigt), Titelauswahl mit Filtern (erledigt), Warteschlange aufräumen (erledigt), Status in der Seitenleiste – alle erledigt (Version unverändert 0.5.0). Task_41 (Erkennung härten: Strukturmodell DVD/Blu-ray, Fassungen/Teile, unlesbare Titel retten, Label-Varianten) erledigt, Version 0.6.0. Nachtrag 0.6.1: vorhandenen Serien-/Filmordner wiederverwenden, Zielordner von Hand, Jahr im Ordnernamen abschaltbar. Nachtrag 0.6.2: Titel in der bevorzugten Sprache, TMDB-Platzhalter („Episode 3“) aus der Ersatzsprache ersetzt, Hinweis auf Titel aus der Ersatzsprache. Nachtrag 0.6.3: `.nfo` und Vorschaubild je Episode in den Einstellungen abschaltbar (Nutzerfeedback). Nachtrag 0.6.4: Gesamtfortschritt zählt nur den laufenden Durchgang, nicht mehr fertige Jobs von früher (Nutzerfeedback). Nachtrag 0.6.5: Restzeit rechnet alle verbleibenden Titel und Jobs hoch statt nur den laufenden Titel (Nutzerfeedback). Nachtrag 0.6.6: Kästchen „Nach Abschluss herunterfahren“ in der Warteschlange, muss jedes Mal neu gesetzt werden (Nutzerwunsch). Nachtrag 0.6.7: Die Oberfläche stürzte bei langen Kodierläufen ab (WebView2 `STATUS_BREAKPOINT`), weil die Warteschlange alle 400 ms samt Metadaten und Titeldetails an die Oberfläche ging; jetzt nur noch die schlanke `Queue::ui_view()` (Nutzerfeedback). Nachtrag 0.6.8 (Nutzerfeedback, Two and a Half Men S12 D1): FFmpegs `dvdvideo` beendete Titel mit führender Füllzelle nach Sekunden ohne Fehler; DVD-Titel werden jetzt auf ihre Länge geprüft, weichen vom Laufwerk automatisch auf die sektorgenaue Kopie aus und bieten sonst „Mit Lücken retten“ an. Titel, die sich nur durch Füllzellen unter 1 s unterscheiden, gelten als doppelt (gewählt bleibt der ohne Füllzelle). Nachtrag 0.6.9 (Nutzerfeedback): Nach der Qualitätswahl hing „In Warteschlange“ 10–20 s, weil `queue_add` auf dem UI-Thread das ganze Archiv nach `.part`-Resten durchsuchte (und dabei Zwischendateien laufender Jobs löschen konnte); Einreihen, Vorschau, Ordnersuche, Laufwerksabfragen und Start-Aufräumen laufen jetzt im Hintergrund, beim Einreihen wird nichts mehr gelöscht. „Erneut“ verwirft unbrauchbare Zwischendateien und liest neu ein, die Speicherplatzprüfung scheitert nicht mehr an einer schon geschriebenen Zieldatei, Aufträge vom Laufwerk gleichen vor dem Lesen das Volume-Label der Disc ab. Offen: eigentliche Navigationsursache (Prüfprotokoll in `docs/testing.md`) und Messung der Lesegeschwindigkeit `dvdvideo` gegen Sektorkopie am echten Laufwerk. Grundlage ist die Recherche in [../docs/bluray.md](../docs/bluray.md). Offene manuelle Prüfungen siehe "Auffälligkeiten & Details".
 
 **Phase 5 (Kopierschutz-Lücken nach DVDFab-Abgleich, Stand 2026-12-16):** Audit in [../AUDIT-kopierschutz.md](../AUDIT-kopierschutz.md). Tasks 42–51 sind **erledigt**, die Recherche dazu steht jeweils in der Task-Datei. Bewusst nicht als Task angelegt: 1:1-Kopieren/Brennen/Kompression auf Rohling, BD-J-Menüs, Player-Region, Cinavia-Erkennung oder -Entfernung (keine offene Detektor-Implementierung, für Kodi/Jellyfin ohne Wirkung), `disc.inf` schreiben (Format nicht öffentlich spezifiziert), VUK-Berechnung per Host-Zertifikat (öffentliche Zertifikate gesperrt, libaacs hat keinen Getter) und AACS-2-Key-Ableitung (libaacs kann AACS2 nicht aus dem MKB rechnen).
+
+**Phase 6 (Rest bis zum Abschluss, Planung 2026-12-16):** Tasks 52–54 – ISO-Export (UDF-Schreiber, 1:1-Klon entschlüsselter Blu-ray-Strukturen), Export-Nachkontrolle (automatische Dekodier-/Dauerprüfung mit Manifest-Vermerk) und als letzter Schritt die einmalige Abschlussprüfung an echten Discs durch den Nutzer (Task_54). Bewusst nicht geplant: DVD-VR/CPRM-Unterstützung, 3D-MVC-Export, Brennen, Katalog-/Komfortfunktionen – erst bei echtem Bedarf.
 
 | Task | Titel | Status |
 |---|---|---|
@@ -71,11 +73,14 @@ Stand: 2026-12-16 - **Phase 1 (DVD) abgeschlossen**: alle 19 Tasks erledigt (Nac
 | 44 | BD+-Konvertierungstabellen per Disc-ID beschaffen | erledigt |
 | 45 | BD+: Generation und Datum aus dem SVM-Header ausweisen | erledigt |
 | 46 | AACS-Zustand korrekt ausweisen: MKBv82, Bus Encryption, RDK-Cache | erledigt |
-| 47 | 3D-Blu-ray erkennen und als Basis-View kennzeichnen | offen |
-| 48 | MakeMKV-Backend: vollständiges Disc-Backup (backup --decrypt) | offen |
-| 49 | BDAV und AVCHD als Quelle | offen |
+| 47 | 3D-Blu-ray erkennen und als Basis-View kennzeichnen | erledigt |
+| 48 | MakeMKV-Backend: vollständiges Disc-Backup (backup --decrypt) | erledigt |
+| 49 | BDAV und AVCHD als Quelle | erledigt |
 | 50 | DVD-VR (CPRM-Aufnahmen) erkennen und verständlich abweisen | erledigt |
-| 51 | UHD-Laufwerksprofil (read-only) und LibreDrive-Zustand korrekt lesen | offen |
+| 51 | UHD-Laufwerksprofil (read-only) und LibreDrive-Zustand korrekt lesen | erledigt |
+| 52 | ISO-Export: entschlüsselten Disc-Baum als UDF-Abbild schreiben | offen |
+| 53 | Export-Nachkontrolle: fertige Dateien automatisch prüfen | offen |
+| 54 | Abschlussprüfung an echten Discs (Nutzer, am Ende) | offen |
 
 Status ist `offen`, `läuft` (Datei trägt das Präfix `RUN_`) oder `erledigt` (Datei liegt in `Archiv/`). Die Tabelle wird beim Archivieren eines Tasks aktualisiert.
 
