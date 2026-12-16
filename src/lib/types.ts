@@ -538,6 +538,8 @@ export interface Job {
   restaged?: number[];
   /** Volume label of the disc a drive job was queued from (`Job::disc_label`). */
   discLabel?: string | null;
+  /** Full-disc MakeMKV backup instead of title encoding (Task_48). */
+  backup?: boolean;
 }
 
 export interface Queue {

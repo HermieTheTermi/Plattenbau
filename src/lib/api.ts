@@ -235,6 +235,8 @@ export function queueAdd(request: {
   season: Season | null;
   movie: Movie | null;
   profile: OutputProfile | null;
+  /** Full-disc MakeMKV backup instead of title exports (Task_48). */
+  backup?: boolean;
 }): Promise<number> {
   return invoke<number>("queue_add", { request });
 }

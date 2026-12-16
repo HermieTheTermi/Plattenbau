@@ -249,8 +249,9 @@ async fn bluray_bdplus_fetch(disc_id: String) -> Result<String, String> {
         paths.ensure_dirs().map_err(|e| e.to_string())?;
         let fv = bluray::fvonline::FvOnline::new(bluray::fvonline::DEFAULT_BASE);
         let table = fv.fetch_bdplus_table(&disc_id).map_err(|e| e.to_string())?;
-        let target = bluray::bdplus::install_table(&paths.convtab_dir(), &table.file_name, &table.bytes)
-            .map_err(|e| e.to_string())?;
+        let target =
+            bluray::bdplus::install_table(&paths.convtab_dir(), &table.file_name, &table.bytes)
+                .map_err(|e| e.to_string())?;
         let name = target
             .file_name()
             .and_then(|n| n.to_str())
@@ -719,6 +720,9 @@ async fn export_plan(
 struct QueueAddRequest {
     label: String,
     from_drive: bool,
+    /// Full-disc MakeMKV backup instead of title exports (Task_48).
+    #[serde(default)]
+    backup: Option<bool>,
     #[serde(flatten)]
     export: PlanExportRequest,
 }
@@ -733,7 +737,11 @@ async fn queue_add(
     let settings = meta.load_settings()?;
     // Archive drive and optical drive are queried: off the main thread, or the
     // window hangs while a USB disk wakes up.
-    let job = blocking(move || build_queue_job(request, settings)).await??;
+    let job = blocking(move || {
+        let makemkv_exe = bluray::makemkv::find_from_env().map(|m| m.exe);
+        build_queue_job(request, settings, makemkv_exe)
+    })
+    .await??;
     let state = app.state::<queue_cmds::QueueState>();
     Ok(queue_cmds::add_job(job, &state, &app))
 }
@@ -742,8 +750,11 @@ async fn queue_add(
 fn build_queue_job(
     request: QueueAddRequest,
     settings: plattenbau_core::settings::Settings,
+    makemkv_exe: Option<PathBuf>,
 ) -> Result<Job, String> {
     let naming = settings.naming;
+    let backend = settings.bluray_backend;
+    let backup = request.backup.unwrap_or(false);
     let r = request.export;
     archive::require_target_root(Path::new(&r.target_dir)).map_err(|e| e.to_string())?;
     let targets = plan_targets(
@@ -799,12 +810,6 @@ fn build_queue_job(
             }
         })
         .sum();
-    archive::check_space(
-        &archive::SystemDiskSpace,
-        &PathBuf::from(&r.target_dir),
-        needed,
-    )
-    .map_err(|e| e.to_string())?;
     let metadata = JobMetadata {
         series: r.series,
         season: r
@@ -821,6 +826,18 @@ fn build_queue_job(
         r.profile,
         Some(metadata),
     );
+    job.backup = backup;
+    if job.backup {
+        plattenbau_core::queue::check_backup_job(&job, backend, makemkv_exe.as_deref())?;
+        plattenbau_core::queue::check_backup_space(&archive::SystemDiskSpace, &job, None)?;
+    } else {
+        archive::check_space(
+            &archive::SystemDiskSpace,
+            &PathBuf::from(&r.target_dir),
+            needed,
+        )
+        .map_err(|e| e.to_string())?;
+    }
     // The disc is in the drive now: later reads check it is still there.
     job.remember_disc(&SystemDrives);
     Ok(job)
