@@ -61,6 +61,12 @@ pub enum SourceError {
     Makemkv(String),
     #[error("Das Blu-ray-Abbild konnte nicht geöffnet werden: {0}")]
     BlurayImage(String),
+    #[error("{}", crate::bluray::bdav::BDAV_ENCRYPTED_WARNING)]
+    BdavEncrypted,
+    #[error(
+        "Keine Clipdateien in BDAV/STREAM gefunden – die Aufnahme ist leer oder unvollständig."
+    )]
+    BdavNoClips,
     #[error(transparent)]
     Process(#[from] ProcessError),
     #[error("Dateifehler: {0}")]
@@ -503,7 +509,7 @@ impl Title {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceAnalysis {
-    /// `dvd`, `iso` or `files`.
+    /// `dvd`, `iso`, `bluray`, `bdav` or `files`.
     pub kind: String,
     /// Disc label or folder/file name, used for the metadata search.
     pub name: String,
@@ -2265,10 +2271,26 @@ pub fn analyze_source_options(
             };
             ("files", display_name(&base), base)
         }
-        SourceKind::Bdav { .. } => {
-            return Err(SourceError::NotSupported(
-                "Die Analyse von BDAV-Aufnahmen".into(),
-            ));
+        SourceKind::Bdav { root } => {
+            if crate::bluray::bdav::is_encrypted(root) {
+                return Err(SourceError::BdavEncrypted);
+            }
+            let clips = crate::bluray::bdav::clips(root);
+            if clips.is_empty() {
+                return Err(SourceError::BdavNoClips);
+            }
+            check(cancel)?;
+            let mut title = probe_title(
+                runner,
+                ffprobe,
+                1,
+                TitleInput::BluraySegments { files: clips },
+            )?;
+            title.chapters.clear();
+            warnings.push(crate::bluray::bdav::analysis_warning(false).into());
+            titles.push(title);
+            progress(1, 1);
+            ("bdav", display_name(root), root.clone())
         }
         SourceKind::Avchd { .. } => {
             return Err(SourceError::NotSupported("Die Analyse von AVCHD".into()));
