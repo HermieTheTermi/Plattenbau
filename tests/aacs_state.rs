@@ -105,11 +105,11 @@ fn content_certificate_carries_the_bus_encryption_flag() {
 #[test]
 fn unit_keys_never_lift_bus_encryption() {
     let unknown = LibreDriveState::Unknown;
-    let available = LibreDriveState::Available;
+    let enabled = LibreDriveState::Enabled;
     // BEE on, unit keys known, no LibreDrive: risk stays (unit keys do not
     // defeat Bus Encryption).
     assert!(uhd::bus_risk(Some(true), unknown, true, false, None));
-    assert!(!uhd::bus_risk(Some(true), available, true, false, None));
+    assert!(!uhd::bus_risk(Some(true), enabled, true, false, None));
     assert!(!uhd::bus_risk(Some(false), unknown, false, false, None));
     assert!(!uhd::bus_risk(Some(true), unknown, false, true, None));
     assert!(!uhd::bus_risk(None, unknown, true, false, None));

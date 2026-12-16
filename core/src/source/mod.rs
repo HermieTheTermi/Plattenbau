@@ -1130,15 +1130,36 @@ fn make_mkv_index(events: &[crate::bluray::makemkv::RobotEvent], root: &Path) ->
     })
 }
 
-/// `DRV`/`MSG` listing of all drives (disc index 9999).
+/// `DRV`/`MSG` listing of all drives (disc index 9999); with a reported drive,
+/// the SDF status from `makemkvcon f -d <letter> --info` is added first. Errors
+/// of the SDF call are ignored.
 fn libredrive_events(
     runner: &dyn ProcessRunner,
     exe: &Path,
+    root: &Path,
 ) -> Vec<crate::bluray::makemkv::RobotEvent> {
-    runner
-        .run(&crate::bluray::makemkv::info_command(exe, 9999))
-        .map(|out| crate::bluray::makemkv::parse_robot(&out.stdout))
-        .unwrap_or_default()
+    use crate::bluray::makemkv::{self, RobotEvent};
+    let listing = runner
+        .run(&makemkv::info_command(exe, 9999))
+        .map(|out| makemkv::parse_robot(&out.stdout))
+        .unwrap_or_default();
+    let mut events = Vec::new();
+    let letter = make_mkv_index(&listing, root).and_then(|index| {
+        listing.iter().find_map(|e| match e {
+            RobotEvent::Drive {
+                index: i, letter, ..
+            } if *i == index => Some(letter.clone()),
+            _ => None,
+        })
+    });
+    if let Some(letter) = letter
+        && let Ok(out) = runner.run(&makemkv::drive_info_command(exe, &letter))
+        && out.success()
+    {
+        events.extend(makemkv::plain_events(&out.stdout));
+    }
+    events.extend(listing);
+    events
 }
 
 /// Transparent fallback through already decrypted segments (Task_31).
@@ -1938,7 +1959,7 @@ pub fn analyze_source_options(
                 if let Some(u) = read_uhd_iso_info(root, options) {
                     if u.bus_encryption_risk
                         || (!u.unit_keys_known
-                            && u.libredrive != crate::bluray::uhd::LibreDriveState::Available)
+                            && u.libredrive != crate::bluray::uhd::LibreDriveState::Enabled)
                     {
                         return Err(SourceError::BlurayProtected {
                             disc_id,
@@ -2000,10 +2021,10 @@ pub fn analyze_source_options(
                     && folder
                 {
                     u.libredrive =
-                        crate::bluray::uhd::libredrive_state(&libredrive_events(runner, exe));
+                        crate::bluray::uhd::libredrive_state(&libredrive_events(runner, exe, root));
                 }
                 if (u.bus_encryption_risk
-                    || u.libredrive == crate::bluray::uhd::LibreDriveState::Available)
+                    || u.libredrive == crate::bluray::uhd::LibreDriveState::Enabled)
                     && options.backend != crate::bluray::makemkv::Backend::Libbluray
                     && let Some(exe) = options.makemkv_exe.as_deref()
                     && folder
@@ -2015,7 +2036,7 @@ pub fn analyze_source_options(
                 }
                 if u.bus_encryption_risk
                     || (!u.unit_keys_known
-                        && u.libredrive != crate::bluray::uhd::LibreDriveState::Available)
+                        && u.libredrive != crate::bluray::uhd::LibreDriveState::Enabled)
                 {
                     return Err(SourceError::BlurayProtected {
                         disc_id: info.disc_id,

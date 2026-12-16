@@ -371,7 +371,7 @@ impl BlurayCapability {
     /// Level including an optional UHD disc; `Uhd` only with a workable path.
     pub fn level_with(&self, uhd: Option<&uhd::UhdInfo>) -> BlurayLevel {
         if let Some(u) = uhd
-            && (u.libredrive == uhd::LibreDriveState::Available || u.unit_keys_known)
+            && (u.libredrive == uhd::LibreDriveState::Enabled || u.unit_keys_known)
         {
             return BlurayLevel::Uhd;
         }

@@ -64,8 +64,20 @@ fn uhd_level_needs_libredrive_or_unit_keys() {
     };
     let full = cap(true, true, true, true, 1);
     assert_eq!(
-        full.level_with(Some(&uhd(LibreDriveState::Available, false))),
+        full.level_with(Some(&uhd(LibreDriveState::Enabled, false))),
         BlurayLevel::Uhd
+    );
+    assert_eq!(
+        full.level_with(Some(&uhd(LibreDriveState::PossibleNotEnabled, false))),
+        BlurayLevel::Full
+    );
+    assert_eq!(
+        full.level_with(Some(&uhd(LibreDriveState::PossiblePatchedFirmware, false))),
+        BlurayLevel::Full
+    );
+    assert_eq!(
+        full.level_with(Some(&uhd(LibreDriveState::Unavailable, false))),
+        BlurayLevel::Full
     );
     assert_eq!(
         full.level_with(Some(&uhd(LibreDriveState::Unknown, true))),

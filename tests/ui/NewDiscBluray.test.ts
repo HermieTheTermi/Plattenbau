@@ -199,7 +199,7 @@ describe("NewDisc – Blu-ray", () => {
         mkbVersion: 82,
         busEncryptionRisk: false,
         unitKeysKnown: false,
-        libredrive: "available",
+        libredrive: "enabled",
         hdr: "dolbyVision",
       },
     });

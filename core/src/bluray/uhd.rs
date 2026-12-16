@@ -21,11 +21,13 @@ pub enum HdrFormat {
     Hlg,
 }
 
-/// Whether the drive can turn bus encryption off (MakeMKV/LibreDrive).
+/// LibreDrive state reported by MakeMKV (a RAM microcode loaded from SDF).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LibreDriveState {
-    Available,
+    Enabled,
+    PossibleNotEnabled,
+    PossiblePatchedFirmware,
     Unavailable,
     #[default]
     Unknown,
@@ -122,9 +124,9 @@ pub fn bus_risk(
 ) -> bool {
     match enabled {
         Some(bee) => {
-            bee && libredrive != LibreDriveState::Available && !rdk_cached && capable != Some(false)
+            bee && libredrive != LibreDriveState::Enabled && !rdk_cached && capable != Some(false)
         }
-        None => !unit_keys_known && libredrive != LibreDriveState::Available,
+        None => !unit_keys_known && libredrive != LibreDriveState::Enabled,
     }
 }
 
@@ -231,25 +233,49 @@ pub fn hdr_of(transfer: &str, side_data: &str) -> Option<HdrFormat> {
     }
 }
 
-/// LibreDrive state from MakeMKV robot messages.
+/// LibreDrive state from MakeMKV robot messages and `f --info` text lines.
+///
+/// The status strings come from MakeMKV/SDF (`Status: …`, `Firmware support:
+/// No`, …); they are undocumented and can change with MakeMKV updates. The
+/// tests cover the known variants; an unrecognised line yields `Unknown`,
+/// never `Enabled`.
 pub fn libredrive_state(events: &[RobotEvent]) -> LibreDriveState {
-    for e in events {
-        let RobotEvent::Message(text) = e else {
-            continue;
-        };
-        let t = text.to_ascii_lowercase();
-        if t.contains("libredrive") {
-            return if t.contains("not possible")
-                || t.contains("not available")
-                || t.contains("unavailable")
-            {
-                LibreDriveState::Unavailable
-            } else {
-                LibreDriveState::Available
-            };
-        }
+    events
+        .iter()
+        .find_map(|e| match e {
+            RobotEvent::Message(text) => classify_libredrive_line(text),
+            _ => None,
+        })
+        .unwrap_or(LibreDriveState::Unknown)
+}
+
+fn classify_libredrive_line(text: &str) -> Option<LibreDriveState> {
+    let t = text.trim().to_ascii_lowercase();
+    if t.is_empty() {
+        return None;
     }
-    LibreDriveState::Unknown
+    if t.contains("firmware support: no")
+        || t.contains("not possible")
+        || t.contains("not available")
+        || t.contains("not supported")
+        || t.contains("unavailable")
+    {
+        return Some(LibreDriveState::Unavailable);
+    }
+    if t.contains("possible (with patched firmware)") {
+        return Some(LibreDriveState::PossiblePatchedFirmware);
+    }
+    if t.contains("possible, not yet enabled") {
+        return Some(LibreDriveState::PossibleNotEnabled);
+    }
+    if t.contains("status: enabled") && !t.contains("not yet enabled") {
+        return Some(LibreDriveState::Enabled);
+    }
+    // MSG:5032 "LibreDrive possible" only names the possibility, not "enabled".
+    if t.contains("libredrive") && t.contains("possible") {
+        return Some(LibreDriveState::PossibleNotEnabled);
+    }
+    None
 }
 
 /// Hint for discs of the AACS v82 generation.

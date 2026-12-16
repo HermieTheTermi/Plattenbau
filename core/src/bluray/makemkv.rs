@@ -314,6 +314,24 @@ pub fn info_command(exe: &Path, disc: u32) -> CommandSpec {
         .arg(format!("disc:{disc}"))
 }
 
+/// `makemkvcon f -d <drive> --info`: SDF/LibreDrive status text of one drive.
+pub fn drive_info_command(exe: &Path, drive: &str) -> CommandSpec {
+    CommandSpec::new(exe)
+        .arg("f")
+        .arg("-d")
+        .arg(drive)
+        .arg("--info")
+}
+
+/// Plain output lines wrapped as robot messages (`f --info` prints text).
+pub fn plain_events(text: &str) -> Vec<RobotEvent> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| RobotEvent::Message(l.to_string()))
+        .collect()
+}
+
 /// Share of the rip that is done, from a `PRGV:current,total,max` line: the
 /// overall bar, or the current one while the overall bar is still at zero.
 /// Both bars count up to `max`. `None` for every other line.

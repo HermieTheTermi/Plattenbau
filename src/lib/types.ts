@@ -232,7 +232,8 @@ export interface UhdInfo {
   busEncryptionEnabled?: boolean | null;
   readDataKeyCached?: boolean;
   busEncryptionCapable?: boolean | null;
-  libredrive: "available" | "unavailable" | "unknown";
+  libredrive:
+    "enabled" | "possibleNotEnabled" | "possiblePatchedFirmware" | "unavailable" | "unknown";
   hdr: "hdr10" | "hdr10Plus" | "dolbyVision" | "hlg" | null;
 }
 
