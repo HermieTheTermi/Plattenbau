@@ -592,6 +592,7 @@ pub fn iso_markers(path: &Path) -> Option<&'static str> {
     let mut buf = vec![0u8; SCAN_CHUNK];
     let mut read_total: u64 = 0;
     let mut dvd = false;
+    let mut dvdvr = false;
     let mut bd = false;
     let mut carry = Vec::new();
     while read_total < LIMIT {
@@ -604,11 +605,15 @@ pub fn iso_markers(path: &Path) -> Option<&'static str> {
         let mut window = std::mem::take(&mut carry);
         window.extend_from_slice(&buf[..n]);
         dvd |= window.windows(8).any(|w| w == b"VIDEO_TS");
+        dvdvr |= window.windows(8).any(|w| w == b"DVD_RTAV");
         bd |= window.windows(4).any(|w| w == b"BDMV");
         if dvd {
             return Some("dvd");
         }
         carry = window[window.len().saturating_sub(7)..].to_vec();
+    }
+    if dvdvr {
+        return Some("dvdvr");
     }
     bd.then_some("bluray")
 }

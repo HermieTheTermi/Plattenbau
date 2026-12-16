@@ -31,6 +31,10 @@ pub enum SourceError {
     NotFound(PathBuf),
     #[error("Keine DVD- oder Blu-ray-Struktur und keine Videodateien gefunden in „{0}“.")]
     Unsupported(String),
+    #[error(
+        "DVD-VR-Aufnahme erkannt (DVD_RTAV/VR_MANGR.IFO). DVD-VR wird noch nicht unterstützt: Titel und Schnitte stehen in der VR-IFO, und CPRM-verschlüsselte Aufnahmen lassen sich nur am Laufwerk entschlüsseln. Bitte die Disc mit einem dafür geeigneten Programm sichern."
+    )]
+    DvdVr,
     #[error("{0} wird noch nicht unterstützt.")]
     NotSupported(String),
     #[error("Die DVD-Steuerdatei (VIDEO_TS.IFO) ist ungültig: {0}")]
@@ -122,6 +126,11 @@ pub enum SourceKind {
     DvdFolder {
         root: PathBuf,
     },
+    /// `root` contains a `DVD_RTAV` folder with `VR_MANGR.IFO` (DVD-VR
+    /// recorder disc, drive root possible).
+    DvdVr {
+        root: PathBuf,
+    },
     DvdIso {
         path: PathBuf,
     },
@@ -149,6 +158,7 @@ impl std::fmt::Display for SourceKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SourceKind::DvdFolder { .. } => write!(f, "DVD-Ordner"),
+            SourceKind::DvdVr { .. } => write!(f, "DVD-VR-Aufnahme"),
             SourceKind::DvdIso { .. } => write!(f, "DVD-ISO"),
             SourceKind::BlurayFolder { .. } => write!(f, "Blu-ray-Ordner"),
             SourceKind::BlurayIso { .. } => write!(f, "Blu-ray-ISO"),
@@ -745,7 +755,19 @@ pub fn unreadable_reason(e: &SourceError) -> String {
 fn is_video_ts_dir(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|n| n.eq_ignore_ascii_case("VIDEO_TS"))
-        && dir.join("VIDEO_TS.IFO").is_file()
+        && child_ci(dir, "VIDEO_TS.IFO").is_some_and(|p| p.is_file())
+}
+
+/// Root contains a `VIDEO_TS` folder with `VIDEO_TS.IFO` (case-insensitive).
+fn is_video_ts_root(root: &Path) -> bool {
+    child_ci(root, "VIDEO_TS")
+        .is_some_and(|dir| child_ci(&dir, "VIDEO_TS.IFO").is_some_and(|ifo| ifo.is_file()))
+}
+
+/// Root contains a `DVD_RTAV` folder with `VR_MANGR.IFO` (case-insensitive).
+fn is_dvd_vr_root(root: &Path) -> bool {
+    child_ci(root, "DVD_RTAV")
+        .is_some_and(|dir| child_ci(&dir, "VR_MANGR.IFO").is_some_and(|ifo| ifo.is_file()))
 }
 
 fn has_extension(p: &Path, exts: &[&str]) -> bool {
@@ -825,6 +847,7 @@ pub fn detect_source(path: &Path) -> Result<SourceKind, SourceError> {
                 Some("dvd") => Ok(SourceKind::DvdIso {
                     path: path.to_path_buf(),
                 }),
+                Some("dvdvr") => Err(SourceError::DvdVr),
                 Some("bluray") => Ok(SourceKind::BlurayIso {
                     path: path.to_path_buf(),
                 }),
@@ -859,8 +882,13 @@ pub fn detect_source(path: &Path) -> Result<SourceKind, SourceError> {
         };
         return Ok(SourceKind::BlurayFolder { root });
     }
-    if path.join("VIDEO_TS").join("VIDEO_TS.IFO").is_file() {
+    if is_video_ts_root(path) {
         return Ok(SourceKind::DvdFolder {
+            root: path.to_path_buf(),
+        });
+    }
+    if is_dvd_vr_root(path) {
+        return Ok(SourceKind::DvdVr {
             root: path.to_path_buf(),
         });
     }
@@ -2418,6 +2446,7 @@ pub fn analyze_source_options(
         SourceKind::Avchd { root } => {
             return analyze_avchd(runner, ffprobe, root, progress, cancel, rules);
         }
+        SourceKind::DvdVr { .. } => return Err(SourceError::DvdVr),
         SourceKind::BlurayFolder { .. } | SourceKind::BlurayIso { .. } => {
             unreachable!("handled above")
         }
