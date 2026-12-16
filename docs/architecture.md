@@ -131,6 +131,22 @@ Echte DVD-VR-Unterstützung ist ein eigenes Vorhaben (libdvdread ≥ 7.1 mit
 VR-IFO-APIs + libdvdcss ≥ 1.6 als optionale GPL-DLLs, CPRM nur am Laufwerk;
 frei verfügbare VR-Fixtures fehlen).
 
+## ISO-Export (Task_52)
+
+`bluray::udf_write::write_iso(source, out_path, on_progress, cancel)` schreibt
+einen entschlüsselten Blu-ray-Ordner (`BDMV/` Pflicht) als Hybrid-ISO
+(ISO-9660 + Joliet + Rock Ridge + UDF 2.50, Blockgröße 2048) auf `<ziel>.part`
+und benennt atomar um; Fortschritt, Abbruch ohne Reste, `IsoSummary { bytes,
+files }`, `IsoError` (deutsch). `archive::{ManifestKind::Iso, describe_iso,
+check_iso_space}`: Manifest-Art „iso“ (zählt nicht als archivierte Folge,
+`verify_archive` prüft Größe/blake3), Platzprüfung Quellgröße + 5 %. Tauri:
+`export_iso` (async + `blocking`, prüft BDMV-Quelle und vorhandenes Ziel,
+Event `iso-progress { written, total }`), `cancel_iso`. Oberfläche: Knopf
+„Als ISO sichern“ in `QueuePage.svelte`/`QueueView.svelte` für fertige
+Backup- und Blu-ray-Ordner-Jobs, Zielvorschlag `<Quellordner>.iso`, Save-Dialog
+(`@tauri-apps/plugin-dialog`), Fortschritt + „Abbrechen“; `src/lib/queue.ts`:
+`isoSource(job)`, `isoDefaultTarget(source)`.
+
 ## Design
 
 Visueller Entwurf und Gestaltungsregeln der Oberfläche: `docs/design.md`.

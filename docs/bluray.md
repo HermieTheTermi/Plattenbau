@@ -351,6 +351,51 @@ Verworfene Alternativen:
   Prüfmatrix-Vorschläge: AVCHD-DVD vom Camcorder; BD-RE unverschlüsselt;
   BD-RE mit AACS-recordable.
 
+## 6a3. ISO-Export (Task_52)
+
+- **Was es tut:** `bluray::udf_write::write_iso` kopiert einen entschlüsselten
+  Blu-ray-Ordner (MakeMKV-Backup aus Task_48 oder Ordner mit `BDMV/`) 1:1 in
+  ein ISO-Abbild — Menüs, Extras, 3D-SSIF, `CERTIFICATE/` und leere
+  Verzeichnisse bleiben erhalten. Quelle wird roh gelesen, nichts umgewandelt,
+  keine Entschlüsselung neuer Discs. Kein Brennen, kein Mounten im Programm.
+- **Format:** Hybrid aus **ISO-9660 mit Joliet und Rock Ridge** und **UDF 2.50**
+  (Blockgröße 2048). Der Hybrid ist Absicht: UDF 2.50 allein lesen 7-Zip und
+  macOS (`hdiutil`) – libarchive/`bsdtar` hat **keinen** UDF-Leser
+  (`strings /usr/lib/libarchive.2.dylib | grep -i udf` → leer), braucht die
+  ISO-9660-Bridge; Rock Ridge liefert exakte NFC-Namen, Joliet die
+  Windows-Freundlichkeit. Layout: ISO-9660-PVD/SVD/Terminator bei Block
+  16–18, UDF-VRS (`BEA01`/`NSR03`/`TEA01`) 19–21, Main-VDS 23–28 (PVD, IUVD,
+  PD, LVD, USD, Terminator), Reserve-VDS 29–34, LVID 35–36, AVDP bei 256,
+  danach ISO-Path-Tables/Verzeichnisse und die UDF-Partition (FSD, EFE mit
+  `short_ad`, FIDs), am Ende 257 Trailer-Blöcke mit AVDP bei `N−257` und
+  `N−1`. Alles Spezifikationspflichtige ist gesetzt (Domain-ID
+  `*OSTA UDF Compliant` Rev 0x0250, Deskriptorversion 3, exakte Tag-CRCs,
+  Dateirechte `0x7CA5`, Zeitstempel gültig). Hinweis: UDF-2.50-Discs von
+  Blu-rays nutzen üblicherweise eine Metadata-Partition; dieses ISO nutzt
+  eine physische Partition – für PCs/Player ist das gültiges UDF.
+- **Grenzen:** Dateien über ~229 GiB (zu viele Extents, keine AED-Kette)
+  liefern `IsoError::TooLarge`, Dateinamen über 254 Zeichen werden mit
+  deutschem Fehler abgelehnt. Kein DVD-Video-ISO (`VIDEO_TS`) — dafür wäre
+  UDF 1.02 plus ISO-9660-Bridge nötig; DVD-Archiv liegt als MKV vor.
+- **Ablauf:** prüft Quelle (`BDMV/` muss da sein) und Ziel (darf nicht
+  existieren), Platzprüfung mit Quellgröße + 5 % (`archive::check_iso_space`),
+  schreibt `<ziel>.part`, Fortschritt alle 64 MiB, Abbrechen löscht `.part`,
+  Erfolg benennt atomar um. Im Archivordner bekommt das ISO einen
+  Manifest-Eintrag `kind: "iso"` (`archive::ManifestEntry::describe_iso`,
+  `verify_archive` prüft Größe/blake3 wie Titel, `archived_episodes` ignoriert
+  ihn). Außerhalb des Archivordners wird kein Manifest geschrieben (Hinweis
+  in der Meldung).
+- **Oberfläche:** Knopf „Als ISO sichern“ in der Warteschlange bei fertigen
+  Backup-Jobs (Quelle `…/.plattenbau-backup`) und fertigen Blu-ray-Ordner-Jobs;
+  Zielvorschlag `<Quellordner>.iso`, Speicherdialog, Fortschritt über Event
+  `iso-progress` (`{ written, total }`), „Abbrechen“ → `cancel_iso`.
+  Hinweis: ISO ist nichts für Jellyfin, nur zum Aufheben/Mounten.
+- **Geprüft:** eigenes Round-Trip-Tests (`tests/udf_write.rs`, inkl.
+  `inspect_iso`-Marker) plus drei fremde Leser auf macOS: `bsdtar -tvf`
+  (libarchive 3.7.4), `7zz l` (7-Zip 26.05, erkennt `Type = Udf`),
+  `hdiutil attach` (Mount, `cmp` byte-gleich, leeres Verzeichnis).
+  Windows-Mount ist noch nicht gesichtet — Prüfmatrix.
+
 ## 6b. UHD-Blu-ray (experimentell)
 
 UHD bleibt eine eigene, ausdrücklich experimentelle Stufe. Maßgeblich ist die

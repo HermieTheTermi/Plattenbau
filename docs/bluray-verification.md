@@ -90,3 +90,10 @@ solange die Meldung verständlich ist.
 | 21  | AVCHD-DVD vom Camcorder | AVCHD, lange Clips |          |                   |             |
 | 22  | BD-RE Aufnahme (BDAV)   | unverschlüsselt    |          |                   |             |
 | 23  | BD-RE Aufnahme (BDAV)   | AACS-recordable    |          |                   |             |
+
+## Nachtrag ISO-Export (Task_52)
+
+| #   | Quelle                                  | Kategorie  | Ergebnis | Bildprüfung 2 min | Bemerkungen |
+| --- | --------------------------------------- | ---------- | -------- | ----------------- | ----------- |
+| 24  | MakeMKV-Backup einer Blu-ray → ISO      | ISO-Export |          |                   |             |
+| 25  | ISO unter Windows mounten und abspielen | ISO-Export |          |                   |             |
