@@ -23,7 +23,8 @@ Stand: 2026-12-16 - **Phase 1 (DVD) abgeschlossen**: alle 19 Tasks erledigt (Nac
 
 **Phase 5 (Kopierschutz-Lücken nach DVDFab-Abgleich, Stand 2026-12-16):** Audit in [../AUDIT-kopierschutz.md](../AUDIT-kopierschutz.md). Tasks 42–51 sind **erledigt**, die Recherche dazu steht jeweils in der Task-Datei. Bewusst nicht als Task angelegt: 1:1-Kopieren/Brennen/Kompression auf Rohling, BD-J-Menüs, Player-Region, Cinavia-Erkennung oder -Entfernung (keine offene Detektor-Implementierung, für Kodi/Jellyfin ohne Wirkung), `disc.inf` schreiben (Format nicht öffentlich spezifiziert), VUK-Berechnung per Host-Zertifikat (öffentliche Zertifikate gesperrt, libaacs hat keinen Getter) und AACS-2-Key-Ableitung (libaacs kann AACS2 nicht aus dem MKB rechnen).
 
-**Phase 6 (Rest bis zum Abschluss, Planung 2026-12-16):** Tasks 52–54 – ISO-Export (UDF-Schreiber, 1:1-Klon entschlüsselter Blu-ray-Strukturen), Export-Nachkontrolle (automatische Dekodier-/Dauerprüfung mit Manifest-Vermerk) und als letzter Schritt die einmalige Abschlussprüfung an echten Discs durch den Nutzer (Task_54). Bewusst nicht geplant: DVD-VR/CPRM-Unterstützung, 3D-MVC-Export, Brennen, Katalog-/Komfortfunktionen – erst bei echtem Bedarf.
+
+**Phase 6 (Abschluss, Planung 2026-12-16):** Task_52 – ISO-Export: UDF-Schreiber als Gegenstück zum Leser aus Task_42, kopiert einen entschlüsselten Blu-ray-Baum (MakeMKV-Backup oder Ordner mit `BDMV/`) 1:1 in ein mountbares ISO. Die zunächst mitgeplanten Tasks 53 (Export-Nachkontrolle) und 54 (Prüfprotokoll als Task) wurden auf Wunsch des Nutzers verworfen; die Prüfung an echten Discs macht der Nutzer selbst, wenn alles fertig ist. Bewusst nicht geplant: DVD-VR/CPRM-Unterstützung, 3D-MVC-Export, Brennen, Katalog-/Komfortfunktionen.
 
 | Task | Titel | Status |
 |---|---|---|
@@ -79,8 +80,6 @@ Stand: 2026-12-16 - **Phase 1 (DVD) abgeschlossen**: alle 19 Tasks erledigt (Nac
 | 50 | DVD-VR (CPRM-Aufnahmen) erkennen und verständlich abweisen | erledigt |
 | 51 | UHD-Laufwerksprofil (read-only) und LibreDrive-Zustand korrekt lesen | erledigt |
 | 52 | ISO-Export: entschlüsselten Disc-Baum als UDF-Abbild schreiben | offen |
-| 53 | Export-Nachkontrolle: fertige Dateien automatisch prüfen | offen |
-| 54 | Abschlussprüfung an echten Discs (Nutzer, am Ende) | offen |
 
 Status ist `offen`, `läuft` (Datei trägt das Präfix `RUN_`) oder `erledigt` (Datei liegt in `Archiv/`). Die Tabelle wird beim Archivieren eines Tasks aktualisiert.
 
