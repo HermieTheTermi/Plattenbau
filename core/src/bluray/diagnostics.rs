@@ -46,6 +46,8 @@ pub struct DiscInfo {
     pub bdplus: bool,
     pub has_disc_inf: bool,
     pub disc_id: Option<String>,
+    pub bdplus_generation: Option<u8>,
+    pub bdplus_date: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +150,10 @@ pub fn collect(input: &DiagnosticInput) -> Diagnostics {
             bdplus: info.bdplus,
             has_disc_inf: info.has_disc_inf,
             disc_id: info.disc_id,
+            bdplus_generation: info.bdplus_code.map(|c| c.generation),
+            bdplus_date: info
+                .bdplus_code
+                .map(|c| format!("{:04}-{:02}-{:02}", c.year, c.month, c.day)),
         }
     });
     Diagnostics {
@@ -307,6 +313,14 @@ impl Diagnostics {
                     yes(d.has_disc_inf),
                     d.disc_id.as_deref().unwrap_or("unbekannt")
                 );
+                if let Some(generation) = d.bdplus_generation {
+                    let _ = writeln!(
+                        t,
+                        "BD+ Gen {} ({})",
+                        generation,
+                        d.bdplus_date.as_deref().unwrap_or("Datum unbekannt")
+                    );
+                }
             }
             None => {
                 let _ = writeln!(t, "Disc: keine Disc analysiert");

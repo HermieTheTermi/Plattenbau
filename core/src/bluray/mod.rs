@@ -57,6 +57,8 @@ pub struct BlurayDiscInfo {
     pub disc_id: Option<String>,
     /// An AnyDVD/Xreveal `disc.inf` is present.
     pub has_disc_inf: bool,
+    /// BD+ code generation and date from the SVM header (Task_45).
+    pub bdplus_code: Option<bdplus::BdPlusCode>,
 }
 
 /// True when `path` is a Blu-ray root (or the `BDMV` folder itself).
@@ -78,6 +80,7 @@ pub fn inspect(root: &Path) -> BlurayDiscInfo {
         mkb_version: mkb_version(root),
         disc_id: disc_id(root).map(hex),
         has_disc_inf: root.join(DISC_INF).is_file(),
+        bdplus_code: bdplus::code_from_disc(root),
     }
 }
 
@@ -135,6 +138,11 @@ pub fn inspect_iso(path: &Path) -> Option<BlurayDiscInfo> {
         mkb_version: mkb.map(|h| h.version),
         disc_id,
         has_disc_inf,
+        bdplus_code: img
+            .read_file_limited("BDSVM/00000.svm", 16 * 1024 * 1024)
+            .ok()
+            .flatten()
+            .and_then(|b| bdplus::code_from_bytes(&b)),
     })
 }
 

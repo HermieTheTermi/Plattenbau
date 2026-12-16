@@ -22,7 +22,13 @@
   import ExportProgress from "../components/ExportProgress.svelte";
   import TitleTable from "../components/TitleTable.svelte";
   import { session } from "../session.svelte";
-  import type { BlurayLevel, BlurayStatus, DriveInfo, ExportProgressData } from "../types";
+  import type {
+    BdPlusCode,
+    BlurayLevel,
+    BlurayStatus,
+    DriveInfo,
+    ExportProgressData,
+  } from "../types";
 
   let mode: "drive" | "folder" = $state("drive");
   let drives: DriveInfo[] = $state([]);
@@ -38,6 +44,10 @@
   let legalHint = $state(false);
   let bdplusBusy = $state(false);
   let bdplusNote: string | null = $state(null);
+
+  function bdplusDate(code: BdPlusCode): string {
+    return `${code.year.toString().padStart(4, "0")}-${code.month.toString().padStart(2, "0")}-${code.day.toString().padStart(2, "0")}`;
+  }
 
   async function fetchBdplusTable() {
     const id = session.analysis?.discId;
@@ -282,6 +292,13 @@
             BD+ entschlüsselbar
           {:else}
             kein BD+
+          {/if}
+          {#if session.analysis.bdplusCode}
+            <span class="mono" title="Aus dem SVM-Header, wie libbdplus">
+              Gen {session.analysis.bdplusCode.generation} · {bdplusDate(
+                session.analysis.bdplusCode,
+              )}
+            </span>
           {/if}
         </dd>
         <dt>Stufe</dt>

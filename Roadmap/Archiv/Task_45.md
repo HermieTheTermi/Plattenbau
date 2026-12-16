@@ -126,3 +126,13 @@ wird nie verwischt.
   https://code.videolan.org/videolan/libbdplus/-/blob/0.2.0/src/libbdplus/
 - libbluray `bdplus.c` (Marker `BDSVM/00000.svm`):
   https://code.videolan.org/videolan/libbluray/-/blob/master/src/libbluray/disc/bdplus.c
+
+
+## Erkenntnisse für Folge-Agenten
+
+- `bluray::bdplus::BdPlusCode { date (YYYYMMDD als u32), year, month, day, generation, newer_than_table }` (Serialize/Deserialize, camelCase fürs Frontend). Gelesen wird nur der SVM-Header (0x18 B): Jahr BE16 @0x0d, Monat @0x0f, Tag @0x10; Magic `BDSVM_CC` wird nicht verlangt, ungültige Kalenderdaten (inkl. Tagesgrenzen pro Monat) → `None`. Schwellwerttabelle wie libbdplus 0.2.0; **2011-11-16 steht doppelt**: Datum ab 2011-11-16 ergibt Gen 13, Gen 12 ist nicht erreichbar. Datum nach 2013-04-30 → Gen 16 + `newer_than_table`.
+- `generation_note`: zuerst der „neuer als Tabelle“-Hinweis (nennt 2013-04-30), sonst ab Gen 4 der Hinweis „nur erkannt, nicht getestet (getestet: Gen 1–2)“; Gen 0–3 → `None`. `read_code(path)`, `code_from_bytes(&[u8])`, `code_from_disc(root)` (`BDSVM/00000.svm`).
+- `BlurayDiscInfo.bdplus_code` wird von `inspect` (Ordner) und `inspect_iso` (UDF-Leser, Limit 16 MiB) gefüllt. `SourceAnalysis.bdplus_code` (serde default, `None` für Nicht-Blu-ray) und Warnungen in beiden Zweigen; `diagnostics::DiscInfo` hat `bdplus_generation`/`bdplus_date`, `to_text` schreibt eine Zeile „BD+ Gen N (YYYY-MM-DD)“.
+- Frontend: `BdPlusCode` + `bdplusCode?` in `types.ts`; `NewDisc.svelte` zeigt „Gen N · YYYY-MM-DD“ in der BD+-Zeile; UI-Test in `NewDiscBluray.test.ts`.
+- Tests: `tests/bdplus.rs` um 2 Tests erweitert (Header-Fälle Gen 0–16, 2011-11-16 → 13, ungültige Daten, kurzes File, fehlende Magic; Analyse-Warnung bei Gen 4, keine bei Gen 2). `gen` ist in Edition 2024 reserviert — Testvariablen nicht so nennen.
+- `cargo fmt`/`clippy` verlangen `is_multiple_of` statt `% n == 0`.

@@ -137,6 +137,23 @@ describe("NewDisc – Blu-ray", () => {
     expect(screen.getByText("AACS")).toBeTruthy();
   });
 
+  it("zeigt die BD+-Generation aus dem SVM-Header", async () => {
+    session.analysis = analysis({
+      bdplus: "neededButUnavailable",
+      bdplusCode: {
+        date: 20080822,
+        year: 2008,
+        month: 8,
+        day: 22,
+        generation: 4,
+        newerThanTable: false,
+      },
+    });
+    session.targetDir = "F:\\Archiv";
+    render(NewDisc);
+    expect(await screen.findByText("Gen 4 · 2008-08-22")).toBeTruthy();
+  });
+
   it("holt die BD+-Tabelle auf Knopfdruck", async () => {
     session.analysis = analysis({ bdplus: "neededButUnavailable" });
     session.targetDir = "F:\\Archiv";

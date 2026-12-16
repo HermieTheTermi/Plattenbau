@@ -425,7 +425,16 @@ nichtleerer `.svm` bereit, `convtab/*.bin` gezählt). Fehlt libbdplus oder passe
 Material, bleibt AACS die Voraussetzung: ohne Schlüssel gewinnt immer `MissingKey`.
 Mit Schlüssel und Standardeinstellung (`bluray_allow_bdplus_risk = true`) werden
 die Titel gelesen und mit `bdplusRisk` plus Warnung markiert; ist der Schalter
-aus, endet die Analyse mit `BdPlusMissing`. Vorhandene VM schlägt Tabellen. Beziehungsweise per Knopfdruck (Task_44): `bluray::fvonline::fetch_bdplus_table` holt
+aus, endet die Analyse mit `BdPlusMissing`. Vorhandene VM schlägt Tabellen. Die Generation steht nicht im Header: `bdplus::read_code`
+liest das Erstellungsdatum aus `BDSVM/00000.svm` (Jahr BE16 @0x0d, Monat @0x0f,
+Tag @0x10) und zählt die Schwellwerte der libbdplus-Tabelle 2007-06-08 …
+2013-04-30 (Gen 1–16; der Schwellwert vom 2011-11-16 steht doppelt, deshalb
+ist Gen 12 praktisch nicht erreichbar; danach gilt „Gen 16 oder neuer“).
+Analyse, Diagnose und die BD+-Zeile der Oberfläche zeigen Generation und
+Datum. Ab Gen 4 warnt die App, weil libbdplus 0.2.0 laut Changelog nur Gen 1–2
+getestet hat; das Datum allein sagt nichts über Unterstützung. Die Getter
+`bdplus_get_code_gen`/`_date` werden bewusst nicht aufgerufen (brauchen DLL,
+Handle und VID). Beziehungsweise per Knopfdruck (Task_44): `bluray::fvonline::fetch_bdplus_table` holt
 die Tabelle zu einer Disc-ID über `fv_bdplus.php?discid=…` (einziger Per-Disc-Endpunkt
 der FindVUK-Datenbank, 200/400/404/500, ca. 1 MB) und `bdplus::install_table` legt sie
 atomar unter dem Server-Namen `<MediaKey>_<Name>.bin` in `%APPDATA%\bdplus\convtab`

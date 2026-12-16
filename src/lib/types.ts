@@ -117,6 +117,16 @@ export interface BluraySegment {
 }
 
 export type BlurayLevel = "none" | "metadataOnly" | "aacs" | "aacsBdPlus" | "full" | "uhd";
+/** Mirrors `plattenbau_core::bluray::bdplus::BdPlusCode`. */
+export interface BdPlusCode {
+  date: number;
+  year: number;
+  month: number;
+  day: number;
+  generation: number;
+  newerThanTable: boolean;
+}
+
 export type BdPlusState = "none" | "neededButUnavailable" | "vmReady" | "tablesReady";
 export type BdPlusVmState = "missing" | "partial" | "ready";
 export type BdPlusTableState = "missing" | { ready: number };
@@ -200,6 +210,8 @@ export interface SourceAnalysis {
   discId?: string | null;
   needsKey?: boolean;
   bdplus?: BdPlusState | null;
+  /** BD+ generation and date from the SVM header (Task_45). */
+  bdplusCode?: BdPlusCode | null;
   obfuscation?: ObfuscationReport | null;
   mkbVersion?: number | null;
   /** DVD structural protection detected (ARccOS/PuppetLock/RipGuard). */

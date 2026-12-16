@@ -508,6 +508,9 @@ pub struct SourceAnalysis {
     /// BD+ state of this disc (`None` for non-Blu-ray sources).
     #[serde(default)]
     pub bdplus: Option<crate::bluray::bdplus::BdPlusState>,
+    /// BD+ generation and date from the SVM header (Task_45).
+    #[serde(default)]
+    pub bdplus_code: Option<crate::bluray::bdplus::BdPlusCode>,
     /// Playlist obfuscation report (Task_25).
     #[serde(default)]
     pub obfuscation: Option<crate::bluray::obfuscation::ObfuscationReport>,
@@ -1185,6 +1188,7 @@ fn analyze_makemkv(
         disc_id: info.disc_id,
         needs_key: false,
         bdplus: Some(bd_state),
+        bdplus_code: crate::bluray::bdplus::code_from_disc(root),
         obfuscation: None,
         mkb_version: info.mkb_version,
         structural_protection: false,
@@ -1608,6 +1612,7 @@ pub fn analyze_source_options(
         let mut disc_id = None;
         let mut needs_key = false;
         let mut bdplus = None;
+        let mut bdplus_code = None;
         let mut obfuscation = None;
         let mut mkb_version = None;
         let mut uhd_info = None;
@@ -1630,12 +1635,20 @@ pub fn analyze_source_options(
             );
             if let Some(info) = crate::bluray::inspect_iso(root) {
                 mkb_version = info.mkb_version;
+                bdplus_code = info.bdplus_code;
                 disc_id = info.disc_id.clone();
                 if info.aacs {
                     warnings.push("AACS-verschlüsselte Blu-ray erkannt.".into());
                 }
                 if info.bdplus {
                     warnings.push("BD+ erkannt.".into());
+                }
+                if let Some(note) = info
+                    .bdplus_code
+                    .as_ref()
+                    .and_then(crate::bluray::bdplus::generation_note)
+                {
+                    warnings.push(note);
                 }
                 let prepared = crate::bluray::aacs::prepare_iso(
                     root,
@@ -1708,11 +1721,19 @@ pub fn analyze_source_options(
         } else {
             let info = crate::bluray::inspect(root);
             mkb_version = info.mkb_version;
+            bdplus_code = info.bdplus_code;
             if info.aacs {
                 warnings.push("AACS-verschlüsselte Blu-ray erkannt.".into());
             }
             if info.bdplus {
                 warnings.push("BD+ erkannt.".into());
+            }
+            if let Some(note) = info
+                .bdplus_code
+                .as_ref()
+                .and_then(crate::bluray::bdplus::generation_note)
+            {
+                warnings.push(note);
             }
             if let Some(mut u) = read_uhd_info(root, options) {
                 if let Some(exe) = options.makemkv_exe.as_deref()
@@ -1948,6 +1969,7 @@ pub fn analyze_source_options(
             disc_id,
             needs_key,
             bdplus,
+            bdplus_code,
             obfuscation,
             mkb_version,
             structural_protection: false,
@@ -2171,6 +2193,7 @@ pub fn analyze_source_options(
         disc_id: None,
         needs_key: false,
         bdplus: None,
+        bdplus_code: None,
         obfuscation: None,
         mkb_version: None,
         structural_protection,
