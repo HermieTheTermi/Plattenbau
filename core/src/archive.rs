@@ -134,6 +134,40 @@ pub fn check_space(disk: &dyn DiskSpace, target: &Path, needed_mb: f64) -> Resul
     Ok(())
 }
 
+/// Sum of all regular file sizes below `source`.
+pub fn tree_size_bytes(source: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(source) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            total += tree_size_bytes(&path);
+        } else {
+            total += meta.len();
+        }
+    }
+    total
+}
+
+/// Estimated ISO size in MB: source tree plus 5 %.
+pub fn iso_estimate_mb(source: &Path) -> f64 {
+    tree_size_bytes(source) as f64 / 1_000_000.0 * 1.05
+}
+
+/// Free-space check before an ISO export (source size + 5 %).
+pub fn check_iso_space(
+    disk: &dyn DiskSpace,
+    source: &Path,
+    target: &Path,
+) -> Result<(), SpaceError> {
+    check_space(disk, target, iso_estimate_mb(source))
+}
+
 /// `file.mkv` → `file.mkv.part` (written by FFmpeg, renamed on success).
 pub fn part_path(output: &Path) -> PathBuf {
     let mut s = output.as_os_str().to_owned();
@@ -184,6 +218,7 @@ pub enum ManifestKind {
     #[default]
     Title,
     Backup,
+    Iso,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,6 +353,25 @@ impl ManifestEntry {
         })
     }
 
+    /// Describe a completed ISO image (hash of the image file itself).
+    pub fn describe_iso(iso_path: &Path, source: &str) -> std::io::Result<Self> {
+        let name = iso_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(Self {
+            file: name,
+            size: std::fs::metadata(iso_path)?.len(),
+            blake3: hash_file(iso_path)?,
+            season: None,
+            episodes: Vec::new(),
+            source: source.into(),
+            profile: "ISO".into(),
+            created: now_secs(),
+            kind: ManifestKind::Iso,
+        })
+    }
+
     /// Marker for a backup that has started but is not complete yet. It lets
     /// "Erneut" recognise an incomplete backup it may remove.
     pub fn backup_marker(dir: &Path, source: &str) -> Self {
@@ -430,7 +484,7 @@ pub fn verify_archive(root: &Path) -> Vec<VerifyIssue> {
         for e in load_manifest(&dir).entries {
             let f = dir.join(&e.file);
             match e.kind {
-                ManifestKind::Title => match hash_file(&f) {
+                ManifestKind::Title | ManifestKind::Iso => match hash_file(&f) {
                     Err(_) => issues.push(VerifyIssue::Missing(f)),
                     Ok(h) if h != e.blake3 => issues.push(VerifyIssue::Changed(f)),
                     Ok(_) => {}

@@ -16,6 +16,7 @@ import type {
   TargetInfo,
   VerifyIssue,
   ExportProgressData,
+  IsoProgressData,
   Episode,
   ExportResult,
   MatchPlan,
@@ -65,6 +66,19 @@ export function cancelExport(): Promise<void> {
 
 export function onExportProgress(cb: (p: ExportProgressData) => void): Promise<UnlistenFn> {
   return listen<ExportProgressData>("export-progress", (e) => cb(e.payload));
+}
+
+/** Writes a decrypted Blu-ray folder as an ISO image; returns the German result text. */
+export function exportIso(source: string, target: string): Promise<string> {
+  return invoke<string>("export_iso", { source, target });
+}
+
+export function cancelIso(): Promise<void> {
+  return invoke("cancel_iso");
+}
+
+export function onIsoProgress(cb: (p: IsoProgressData) => void): Promise<UnlistenFn> {
+  return listen<IsoProgressData>("iso-progress", (e) => cb(e.payload));
 }
 
 export function listDrives(): Promise<DriveInfo[]> {

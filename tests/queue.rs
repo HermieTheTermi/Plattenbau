@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use plattenbau_core::archive::{
-    DiskSpace, ManifestEntry, add_to_manifest, has_backup_manifest, media_dir_for,
+    DiskSpace, ManifestEntry, add_to_manifest, check_iso_space, has_backup_manifest,
+    iso_estimate_mb, media_dir_for,
 };
 use plattenbau_core::bluray::makemkv::{Backend, looks_like_backup, parse_robot};
 use plattenbau_core::encode::OutputProfile;
@@ -429,6 +430,27 @@ fn too_little_space_is_refused_before_the_start_and_keeps_the_job_red() {
         "{:?}",
         j.log
     );
+}
+
+#[test]
+fn iso_space_check_estimates_the_source_plus_five_percent() {
+    let root = common::scratch_dir("iso-space");
+    let src = root.join("quelle");
+    std::fs::create_dir_all(src.join("BDMV/STREAM")).unwrap();
+    std::fs::write(src.join("BDMV/index.bdmv"), vec![0u8; 1_000_000]).unwrap();
+    std::fs::write(src.join("BDMV/STREAM/00000.m2ts"), vec![0u8; 500_000]).unwrap();
+    let target = root.join("disc.iso");
+
+    let needed = iso_estimate_mb(&src);
+    assert!((1.57..1.59).contains(&needed), "1,5 MB + 5 %: {needed}");
+
+    assert!(check_iso_space(&FakeDisk(2_000_000_000), &src, &target).is_ok());
+
+    let err = check_iso_space(&FakeDisk(1_000_000_000), &src, &target).unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("Nicht genug Speicherplatz"), "{msg}");
+    assert!(msg.contains("GB"), "{msg}");
+    assert!(msg.contains("frei 1.0 GB"), "klare Zahl im Text: {msg}");
 }
 
 #[test]

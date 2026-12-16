@@ -41,6 +41,7 @@ fn locate_config() -> LocateConfig {
 pub(crate) struct AppState {
     analyze_cancel: Mutex<Option<CancelToken>>,
     export_cancel: Mutex<Option<CancelToken>>,
+    iso_cancel: Mutex<Option<CancelToken>>,
     /// Working hardware encoders, probed once per session.
     hw_encoders: Mutex<Option<Vec<HwEncoder>>>,
     /// Last Blu-ray disc state, for the settings/status card.
@@ -543,6 +544,84 @@ async fn export_titles(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IsoProgressEvent {
+    written: u64,
+    total: u64,
+}
+
+/// Write a decrypted Blu-ray folder as an ISO image (Task_52).
+#[tauri::command]
+async fn export_iso(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    meta: State<'_, meta::MetaState>,
+    source: String,
+    target: String,
+) -> Result<String, String> {
+    let archive_root = meta
+        .load_settings()
+        .map(|s| s.target_dir)
+        .unwrap_or_default();
+    let token = new_token(&state.iso_cancel)?;
+    blocking(move || {
+        let source_path = PathBuf::from(&source);
+        let target_path = PathBuf::from(&target);
+        if !source_path.join("BDMV").is_dir() {
+            return Err("Keine Blu-ray-Struktur (BDMV) im Quellordner".to_string());
+        }
+        if target_path.exists() {
+            return Err(format!(
+                "Die Zieldatei „{}“ existiert bereits. Bitte einen anderen Dateinamen wählen.",
+                target_path.display()
+            ));
+        }
+        archive::check_iso_space(&archive::SystemDiskSpace, &source_path, &target_path)
+            .map_err(|e| e.to_string())?;
+        let progress_app = app.clone();
+        let mut on_progress = |written: u64, total: u64| {
+            let _ = progress_app.emit("iso-progress", IsoProgressEvent { written, total });
+        };
+        let summary =
+            bluray::udf_write::write_iso(&source_path, &target_path, &mut on_progress, &token)
+                .map_err(|e| e.to_string())?;
+        let in_archive =
+            !archive_root.trim().is_empty() && target_path.starts_with(Path::new(&archive_root));
+        let note = if in_archive {
+            let label = source_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Quelle");
+            let entry = archive::ManifestEntry::describe_iso(&target_path, label).map_err(|e| {
+                format!("ISO geschrieben, aber Manifest-Eintrag fehlgeschlagen: {e}")
+            })?;
+            archive::add_to_manifest(&target_path, entry).map_err(|e| {
+                format!("ISO geschrieben, aber Manifest-Eintrag fehlgeschlagen: {e}")
+            })?;
+            ""
+        } else {
+            " (nicht im Archivordner – kein Manifest-Eintrag)"
+        };
+        let name = target_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| target_path.display().to_string());
+        let size = if summary.bytes >= 1_000_000_000 {
+            format!("{:.1} GB", summary.bytes as f64 / 1_000_000_000.0)
+        } else {
+            format!("{:.1} MB", summary.bytes as f64 / 1_000_000.0)
+        };
+        Ok(format!("ISO gespeichert: {name} ({size}){note}."))
+    })
+    .await?
+}
+
+#[tauri::command]
+fn cancel_iso(state: State<'_, AppState>) {
+    cancel_slot(&state.iso_cancel);
 }
 
 #[derive(Deserialize)]
@@ -1090,6 +1169,8 @@ pub fn run() {
             cancel_analyze,
             export_titles,
             export_plan,
+            export_iso,
+            cancel_iso,
             preview_targets,
             queue_add,
             verify_archive,

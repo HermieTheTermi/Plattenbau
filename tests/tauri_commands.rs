@@ -24,6 +24,7 @@ fn slow_commands_run_off_the_main_thread() {
         "bluray_diagnostics",
         "bluray_keydb_update",
         "bluray_bdplus_fetch",
+        "export_iso",
     ] {
         assert!(
             LIB.contains(&format!("async fn {name}(")),
@@ -81,6 +82,27 @@ fn disk_commands_run_off_the_main_thread() {
             "{name} lagert die Arbeit nicht in einen Blocking-Task aus"
         );
     }
+}
+
+/// ISO export (Task_52): checks source, target and space in the blocking task,
+/// uses the shared cancel registry and records the image in the manifest.
+#[test]
+fn export_iso_checks_and_uses_the_cancel_registry() {
+    let body = body_of("export_iso");
+    for needle in [
+        "new_token(",
+        "check_iso_space(",
+        "write_iso(",
+        "ManifestEntry::describe_iso(",
+        "add_to_manifest(",
+        "iso-progress",
+    ] {
+        assert!(body.contains(needle), "export_iso: {needle} fehlt");
+    }
+    assert!(
+        LIB.contains("fn cancel_iso("),
+        "export_iso braucht einen Abbruch-Befehl"
+    );
 }
 
 /// Adding a disc must not sweep the archive: the walk grows with the archive

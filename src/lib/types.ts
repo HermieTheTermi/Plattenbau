@@ -335,6 +335,12 @@ export interface ExportResult {
   warnings: string[];
 }
 
+/** Payload of the `iso-progress` event. */
+export interface IsoProgressData {
+  written: number;
+  total: number;
+}
+
 /** Mirrors `plattenbau_core::drives::DriveInfo`. */
 export interface DriveInfo {
   letter: string;
