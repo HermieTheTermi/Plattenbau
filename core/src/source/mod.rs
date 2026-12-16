@@ -1111,6 +1111,20 @@ fn read_uhd_info(root: &Path, options: &AnalyzeOptions) -> Option<crate::bluray:
     )
 }
 
+fn read_uhd_iso_info(
+    image: &Path,
+    options: &AnalyzeOptions,
+) -> Option<crate::bluray::uhd::UhdInfo> {
+    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+    let programdata = std::env::var_os("PROGRAMDATA").map(PathBuf::from);
+    crate::bluray::uhd::inspect_iso_resolved(
+        image,
+        options.keydb.as_deref(),
+        appdata.as_deref(),
+        programdata.as_deref(),
+    )
+}
+
 /// libbluray loads `libbdplus.dll` from the folder of the FFmpeg binaries.
 fn has_bdplus_dll(ffprobe: &Path) -> bool {
     let dirs: Vec<&Path> = ffprobe.parent().into_iter().collect();
@@ -1610,13 +1624,80 @@ pub fn analyze_source_options(
             });
         }
         if matches!(kind, SourceKind::BlurayIso { .. }) {
-            warnings
-                .push("ISO: AACS/BD+ lassen sich erst beim Öffnen des Images feststellen.".into());
             warnings.push(
                 "ISO: Aufgelistet werden nur Playlists ab drei Minuten Laufzeit; Kapitel und Sprachen kennt nur der Disc-Ordner."
                     .into(),
             );
-            let image = read_bluray_image(runner, ffprobe, root, progress, cancel)?;
+            if let Some(info) = crate::bluray::inspect_iso(root) {
+                mkb_version = info.mkb_version;
+                disc_id = info.disc_id.clone();
+                if info.aacs {
+                    warnings.push("AACS-verschlüsselte Blu-ray erkannt.".into());
+                }
+                if info.bdplus {
+                    warnings.push("BD+ erkannt.".into());
+                }
+                let prepared = crate::bluray::aacs::prepare_iso(
+                    root,
+                    info.disc_id.clone(),
+                    ffprobe,
+                    options.keydb.as_deref(),
+                );
+                let blocked = blocking_reason(&prepared.state);
+                if let Some(reason) = blocked {
+                    needs_key = true;
+                    warnings.push(bluray_protected_message(disc_id.as_deref(), &reason));
+                }
+                let bdplus_dir = options.bdplus_dir.clone().or_else(|| {
+                    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("bdplus"))
+                });
+                let bd_state = crate::bluray::bdplus::state_known(
+                    info.bdplus,
+                    bdplus_dir.as_deref().unwrap_or(Path::new("")),
+                    has_bdplus_dll(ffprobe),
+                );
+                bdplus = Some(bd_state);
+                if bd_state == crate::bluray::bdplus::BdPlusState::NeededButUnavailable {
+                    if !options.allow_bdplus_risk && blocked.is_none() {
+                        return Err(SourceError::BlurayProtected {
+                            disc_id,
+                            reason: BlurayProtectionReason::BdPlusMissing,
+                        });
+                    }
+                    warnings.push(
+                        "BD+ erkannt, aber VM oder Konvertierungstabellen fehlen – das Bild kann Fehler haben."
+                            .into(),
+                    );
+                }
+                if let Some(u) = read_uhd_iso_info(root, options) {
+                    if u.bus_encryption_risk {
+                        return Err(SourceError::BlurayProtected {
+                            disc_id,
+                            reason: BlurayProtectionReason::BusEncryption,
+                        });
+                    }
+                    warnings.push("UHD-Blu-ray erkannt (experimentell).".into());
+                    if let Some(hint) = crate::bluray::uhd::v82_hint(u.aacs_version) {
+                        warnings.push(hint);
+                    }
+                    uhd_info = Some(u);
+                }
+            } else {
+                warnings.push(
+                    "ISO: Schutzmerkmale nicht lesbar (kein Blu-ray-UDF-Abbild) – Schlüssel und BD+ werden erst beim Öffnen des Images geprüft."
+                        .into(),
+                );
+            }
+            let image = match read_bluray_image(runner, ffprobe, root, progress, cancel) {
+                Ok(image) => image,
+                Err(SourceError::BlurayProtected {
+                    disc_id: None,
+                    reason,
+                }) => {
+                    return Err(SourceError::BlurayProtected { disc_id, reason });
+                }
+                Err(e) => return Err(e),
+            };
             titles = image.titles;
             unreadable = image.unreadable;
             warnings.extend(image.warnings);

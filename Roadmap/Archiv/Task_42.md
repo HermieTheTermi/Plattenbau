@@ -209,3 +209,15 @@ des Images feststellen“ entfällt.
 - Crates geprüft: https://crates.io/crates/hadris-udf ,
   https://crates.io/crates/atlas-udf , https://crates.io/crates/bdinfo-rs-core ,
   https://crates.io/crates/libmkiso
+
+
+## Erkenntnisse für Folge-Agenten
+
+- Neues Modul `bluray::udf` (nur lesen, 2048-B-Blöcke): AVDP@256 → VDS (PVD/PD/LVD/Terminator) → Partition Maps (Type 1 und Type 2 „*UDF Metadata Partition“) → Metadata File (EFE mit Short_ADs) → FSD → FE (261)/EFE (266) → FID. AD-Typen short/long/extended/embedded, Typ-3-Kette (Tag 258), OSTA-Namen (Compression ID 8/16); unbekannte Maps/Deskriptoren werden übersprungen, Blockgröße ≠ 2048 → `Malformed`, fehlender AVDP → `NotUdf`.
+- Der Parser prüft Checksumme + CRC des Deskriptor-Tags, nicht `tag_loc`. FIDs werden nur auf ID 257/0 geprüft (kein CRC). `read_file` liefert `Ok(None)` für fehlende Dateien **und** für ungültige FE-Tags; strukturelle Fehler (VDS, Metadata File, FSD) sind `Err`.
+- `inspect_iso(path)` füllt `BlurayDiscInfo` wie `inspect(root)`: BDMV-Verzeichnis nichtleer, Unit-Key (primär, sonst `AACS/DUPLICATE`), Disc-ID = SHA-1 über die ganze Datei, MKB-Kopf, `BDSVM/*.svm`, `disc.inf`. `aacs` heißt „Datei vorhanden“: ein genulltes `Unit_Key_RO.inf` ergibt `aacs=true` und `disc_id=Some(sha1(zeros))` (nicht die Konstante `UNENCRYPTED_DISC_ID`, die Hashes hängen von der Dateilänge ab). Deshalb prüft `aacs::prepare_for_id(disc_id, unit_all_zero, …)` zusätzlich die Null-Lage.
+- `aacs`: `prepare_with`/`prepare` nutzen jetzt `prepare_for_id`; neu `prepare_iso(image, disc_id, ffmpeg, keydb_override)` (liest das Unit-Key-File selbst für die Null-Prüfung) und `prepare_for_id(…, appdata, programdata)` für Tests mit expliziten Pfaden.
+- `bdplus::state_known(has_bdplus, dir, dll)` für ISOs; `state(root, …)` ruft es. `uhd::is_uhd` nutzt jetzt `uhd_by_markers(…)`; neu `uhd::inspect_iso_with`/`inspect_iso_resolved` (liest MKB, Content-Cert und Unit-Key aus dem UDF-Baum).
+- ISO-Zweig in `source/mod.rs`: MKB-Version, Disc-ID, AACS-/BD+-Warnungen, Key-Preflight (`needs_key`), BD+-Risikopfad (`allow_bdplus_risk`), UHD-Gate (`BusEncryption`) und die Warnung „Schutzmerkmale nicht lesbar“ (alter Weg). Ein `BlurayProtected` aus `read_bluray_image` bekommt die Disc-ID aus dem Preflight mitgegeben.
+- Testhelfer `tests/common/udf.rs` baut UDF-2.50-Abbilder (PD0 Daten, PD1 Metadaten mit Metadata File; `AdMode::{Long,Short,Embedded,ShortChain}`, `.with_old_fe`, `.corrupt_tag`, `.block_size`, `.with_unknown_map`). Tests: `tests/bluray_udf.rs` (Parser, `inspect_iso`), `tests/bluray_iso_udf.rs` (Analyse).
+- Keine neue Abhängigkeit. Auf macOS `APPDATA=/tmp/pbapp` setzen, sonst schlägt `bluray_source::equal_playlists…` fehl (Default-Overrides-Pfad braucht APPDATA); FFmpeg-/DLL-/`cmd`-Tests scheitern dort umgebungsbedingt.

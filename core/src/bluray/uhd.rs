@@ -59,21 +59,37 @@ pub fn is_uhd(root: &Path) -> bool {
     if !info.has_bdmv {
         return false;
     }
-    if let Some(generation) = super::mkb_header(root)
-        .and_then(|h| h.generation)
-        .or_else(|| super::content_cert_generation(root))
-    {
+    let unit = std::fs::metadata(root.join(UNIT_KEY_FILE))
+        .ok()
+        .map(|m| (m.len(), all_zero(&root.join(UNIT_KEY_FILE))));
+    uhd_by_markers(
+        super::mkb_header(root).and_then(|h| h.generation),
+        super::content_cert_generation(root),
+        info.mkb_version,
+        root.join(CONTENT_CERT_FILE).is_file(),
+        unit,
+    )
+}
+
+/// Shared UHD decision: a real MKB or content certificate names the AACS
+/// generation and decides alone; the coarse markers only count without them.
+fn uhd_by_markers(
+    mkb_generation: Option<AacsGeneration>,
+    cert_generation: Option<AacsGeneration>,
+    mkb_version: Option<u16>,
+    cert_present: bool,
+    unit: Option<(u64, bool)>,
+) -> bool {
+    if let Some(generation) = mkb_generation.or(cert_generation) {
         return generation == AacsGeneration::Aacs2;
     }
-    if info.mkb_version.is_some_and(|v| v >= 0x40) {
+    if mkb_version.is_some_and(|v| v >= 0x40) {
         return true;
     }
-    if root.join(CONTENT_CERT_FILE).is_file() {
+    if cert_present {
         return true;
     }
-    std::fs::metadata(root.join(UNIT_KEY_FILE))
-        .map(|m| m.len() > 0 && m.len() % 64 == 0 && !all_zero(&root.join(UNIT_KEY_FILE)))
-        .unwrap_or(false)
+    unit.is_some_and(|(len, zero)| len > 0 && len % 64 == 0 && !zero)
 }
 
 fn all_zero(path: &Path) -> bool {
@@ -100,6 +116,52 @@ pub fn inspect_with(root: &Path, keydb_path: Option<&Path>) -> Option<UhdInfo> {
         libredrive: LibreDriveState::Unknown,
         hdr: None,
     })
+}
+
+/// UHD facts of an ISO image; reads the same markers through the UDF tree.
+pub fn inspect_iso_with(path: &Path, keydb_path: Option<&Path>) -> Option<UhdInfo> {
+    let info = super::inspect_iso(path)?;
+    let img = super::udf::UdfImage::open(path).ok()?;
+    let mkb_gen = img
+        .read_file_limited(super::MKB_FILE, 64)
+        .ok()
+        .flatten()
+        .and_then(|b| super::mkb_header_bytes(&b))
+        .and_then(|h| h.generation);
+    let cert = img.read_file_limited(CONTENT_CERT_FILE, 1).ok().flatten();
+    let cert_gen = cert
+        .as_deref()
+        .and_then(super::content_cert_generation_bytes);
+    let unit = img
+        .read_file_limited(UNIT_KEY_FILE, 64 * 1024)
+        .ok()
+        .flatten()
+        .map(|b| (b.len() as u64, !b.is_empty() && b.iter().all(|x| *x == 0)));
+    if !uhd_by_markers(mkb_gen, cert_gen, info.mkb_version, cert.is_some(), unit) {
+        return None;
+    }
+    let unit_keys_known = match (&info.disc_id, keydb_path) {
+        (Some(id), Some(p)) => keydb::has_unit_keys(p, id),
+        _ => false,
+    };
+    Some(UhdInfo {
+        aacs_version: info.mkb_version,
+        bus_encryption_risk: !unit_keys_known,
+        unit_keys_known,
+        libredrive: LibreDriveState::Unknown,
+        hdr: None,
+    })
+}
+
+/// [`inspect_iso_with`] with the KEYDB found like libaacs does.
+pub fn inspect_iso_resolved(
+    path: &Path,
+    keydb_override: Option<&Path>,
+    appdata: Option<&Path>,
+    programdata: Option<&Path>,
+) -> Option<UhdInfo> {
+    let resolved = keydb::resolve_keydb_path(keydb_override, appdata, programdata);
+    inspect_iso_with(path, resolved.as_deref())
 }
 
 /// [`inspect_with`], with the KEYDB found the way libaacs finds it: the

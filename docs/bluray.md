@@ -351,13 +351,22 @@ KEYDB-Abruf samt Sicherung ein; Task_23 prüft vor der Analyse den Schlüssel
 (Disc-ID, KEYDB, libaacs), probt mit `bluray:` und `-playlist` und meldet fehlende
 Schlüssel als `BlurayProtected` mit Handlungsweg statt als DVD-Fehler.
 
-**Abbilder (ISO):** Ein Abbild lässt sich nicht wie ein Ordner lesen. Die
-Analyse öffnet es einmal ohne `-playlist`, liest die Playlists aus FFmpegs
-Auflistung (`source::parse_bluray_listing`) und prüft jede einzeln. Grenzen:
-nur Playlists ab drei Minuten (so filtert libbluray), keine Disc-ID, keine
-Kapitel und keine Sprachen. Scheitert schon das Öffnen, entscheidet FFmpegs
-Meldung über den Grund (`libaacs can't decrypt` → Schlüssel fehlt,
-`install and configure libaacs` → DLL fehlt, sonst `BlurayImage`).
+**Abbilder (ISO, Task_42):** `bluray::udf` ist ein kleiner Nur-Lese-Parser für
+das UDF-2.50-Abbild (AVDP bei Sektor 256 → Volume Descriptor Sequence →
+Partition Maps, Type 1 und Type 2 „Metadata Partition“ → Metadata File → File
+Set Descriptor → File Entries/EFE → File Identifier). Er liest `AACS/Unit_Key_RO.inf`
+(Fallback `AACS/DUPLICATE/`), `AACS/MKB_RO.inf`, `AACS/Content000.cer`,
+`BDSVM/*.svm` und `disc.inf` aus dem Image; Disc-ID, MKB-Version, BD+-Marker,
+UHD-Marker und die Key-Vorabprüfung (`aacs::prepare_iso` → `prepare_for_id`)
+sind damit für ISOs dieselben wie für Ordner. Die Titel selbst kommen weiter
+aus FFmpegs Auflistung (`source::parse_bluray_listing`), deshalb gelten die
+Grenzen: nur Playlists ab drei Minuten, keine Kapitel und keine Sprachen.
+Scheitert schon das Öffnen, entscheidet FFmpegs Meldung über den Grund
+(`libaacs can't decrypt` → Schlüssel fehlt, `install and configure libaacs` →
+DLL fehlt, sonst `BlurayImage`). Ist das Bild kein lesbarer UDF-Baum mit
+`BDMV`, bleibt es bei der Warnung „Schutzmerkmale nicht lesbar“ und dem alten
+Weg. Alle Längen aus dem Image sind begrenzt (Datei max. 64 MiB, Extents,
+AD-Ketten, FID-Kette); UDF ist little-endian, die AACS-Dateien big-endian.
 
 **Kapitel und Sprachen:** Beim Ordner/Laufwerk bleiben die Kapitel der
 Playlist nach dem Probe erhalten, und Spuren ohne Sprache bekommen die Sprache

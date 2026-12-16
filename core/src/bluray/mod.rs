@@ -13,6 +13,7 @@ pub mod makemkv;
 pub mod mpls;
 pub mod obfuscation;
 pub mod setup;
+pub mod udf;
 pub mod uhd;
 
 use std::ffi::OsString;
@@ -79,6 +80,63 @@ pub fn inspect(root: &Path) -> BlurayDiscInfo {
     }
 }
 
+/// Disc facts of a Blu-ray ISO image, read from the UDF metadata partition.
+///
+/// Same fields as [`inspect`] for a folder; `None` when the image is not a
+/// UDF tree with a `BDMV` directory or cannot be read.
+pub fn inspect_iso(path: &Path) -> Option<BlurayDiscInfo> {
+    use sha1::{Digest, Sha1};
+    let img = udf::UdfImage::open(path).ok()?;
+    let has_bdmv = img
+        .list_dir(BDMV_DIR)
+        .ok()
+        .flatten()
+        .is_some_and(|names| !names.is_empty());
+    if !has_bdmv {
+        return None;
+    }
+    let limit = 16 * 1024 * 1024;
+    let unit = img
+        .read_file_limited(UNIT_KEY_FILE, limit)
+        .ok()
+        .flatten()
+        .or_else(|| {
+            img.read_file_limited("AACS/DUPLICATE/Unit_Key_RO.inf", limit)
+                .ok()
+                .flatten()
+        });
+    let aacs = unit.is_some();
+    let disc_id = unit.map(|bytes| {
+        let digest = Sha1::digest(&bytes);
+        let mut out = [0u8; 20];
+        out.copy_from_slice(&digest);
+        hex(out)
+    });
+    let mkb = img
+        .read_file_limited(MKB_FILE, 4096)
+        .ok()
+        .flatten()
+        .and_then(|b| mkb_header_bytes(&b));
+    let bdplus = img.list_dir(BDSVM_DIR).ok().flatten().is_some_and(|names| {
+        names
+            .iter()
+            .any(|n| n.to_ascii_lowercase().ends_with(".svm"))
+    });
+    let has_disc_inf = img
+        .read_file_limited(DISC_INF, 1 << 20)
+        .ok()
+        .flatten()
+        .is_some();
+    Some(BlurayDiscInfo {
+        has_bdmv: true,
+        aacs,
+        bdplus,
+        mkb_version: mkb.map(|h| h.version),
+        disc_id,
+        has_disc_inf,
+    })
+}
+
 fn has_svm(root: &Path) -> bool {
     std::fs::read_dir(root.join(BDSVM_DIR))
         .map(|entries| {
@@ -128,7 +186,12 @@ pub fn mkb_header(root: &Path) -> Option<MkbHeader> {
             Ok(n) => filled += n,
         }
     }
-    if filled == head.len() && head[..4] == MKB_TYPE_AND_VERSION {
+    mkb_header_bytes(&head[..filled])
+}
+
+/// [`mkb_header`] on bytes already read (folder or ISO image).
+pub fn mkb_header_bytes(head: &[u8]) -> Option<MkbHeader> {
+    if head.len() >= 12 && head[..4] == MKB_TYPE_AND_VERSION {
         let kind = u32::from_be_bytes([head[4], head[5], head[6], head[7]]);
         let version = u32::from_be_bytes([head[8], head[9], head[10], head[11]]);
         return Some(MkbHeader {
@@ -140,7 +203,7 @@ pub fn mkb_header(root: &Path) -> Option<MkbHeader> {
             }),
         });
     }
-    (filled >= 4).then(|| MkbHeader {
+    (head.len() >= 4).then(|| MkbHeader {
         version: u16::from_be_bytes([head[2], head[3]]),
         generation: None,
     })
@@ -159,7 +222,12 @@ pub fn content_cert_generation(root: &Path) -> Option<AacsGeneration> {
         .ok()?
         .read_exact(&mut kind)
         .ok()?;
-    match kind[0] {
+    content_cert_generation_bytes(&kind)
+}
+
+/// [`content_cert_generation`] on the first byte of `Content000.cer`.
+pub fn content_cert_generation_bytes(bytes: &[u8]) -> Option<AacsGeneration> {
+    match bytes.first()? {
         0x00 => Some(AacsGeneration::Aacs1),
         0x10 => Some(AacsGeneration::Aacs2),
         _ => None,

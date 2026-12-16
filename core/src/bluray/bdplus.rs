@@ -94,7 +94,12 @@ pub fn table_state(bdplus_dir: &Path) -> TableState {
 
 /// Overall state; the VM wins when both kinds of material exist.
 pub fn state(root: &Path, bdplus_dir: &Path, dll_present: bool) -> BdPlusState {
-    if !has_bdplus(root) {
+    state_known(has_bdplus(root), bdplus_dir, dll_present)
+}
+
+/// [`state`] for a disc whose BD+ marker was already read (ISO image).
+pub fn state_known(has_bdplus: bool, bdplus_dir: &Path, dll_present: bool) -> BdPlusState {
+    if !has_bdplus {
         return BdPlusState::None;
     }
     if !dll_present {
