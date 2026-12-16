@@ -509,7 +509,7 @@ impl Title {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceAnalysis {
-    /// `dvd`, `iso`, `bluray`, `bdav` or `files`.
+    /// `dvd`, `iso`, `bluray`, `bdav`, `avchd` or `files`.
     pub kind: String,
     /// Disc label or folder/file name, used for the metadata search.
     pub name: String,
@@ -1379,9 +1379,9 @@ fn read_bluray_titles(
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
             p.is_file()
-                && p.extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("mpls"))
+                && p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    e.eq_ignore_ascii_case("mpls") || e.eq_ignore_ascii_case("mpl")
+                })
         })
         .filter_map(|p| Some((p.file_stem()?.to_str()?.parse::<u32>().ok()?, p)))
         .collect();
@@ -1636,6 +1636,120 @@ pub fn analyze_source(
         cancel,
         &FlagRules::default(),
     )
+}
+
+/// AVCHD: try the normal Blu-ray playlist path first; camcorder clips shorter
+/// than 180 s (FFmpeg's `bluray:` filters those out) fall back to the clip
+/// sequence in `BDMV/STREAM`.
+fn analyze_avchd(
+    runner: &dyn ProcessRunner,
+    ffprobe: &Path,
+    root: &Path,
+    progress: &mut dyn FnMut(u32, u32),
+    cancel: &CancelToken,
+    rules: &FlagRules,
+) -> Result<SourceAnalysis, SourceError> {
+    const MIN_CLIP_SECS: f64 = 180.0;
+
+    let mut warnings = Vec::new();
+    let mut unreadable = Vec::new();
+    let mut base_titles = Vec::new();
+    let langs = read_bluray_titles(
+        root,
+        &mut base_titles,
+        &mut warnings,
+        &mut unreadable,
+        progress,
+        cancel,
+    )?;
+    let total = base_titles.len() as u32;
+    let mut titles = Vec::new();
+    for (i, base) in base_titles.into_iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Err(SourceError::Cancelled);
+        }
+        let table = langs
+            .get(&base.number)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        match probe_bluray_title(runner, ffprobe, base, table) {
+            Ok(t) => titles.push(t),
+            Err((number, e, reason, _)) => {
+                warnings.push(format!(
+                    "Titel {number}: {}",
+                    bluray_protected_message(None, &reason)
+                ));
+                unreadable.push(UnreadableTitle {
+                    number,
+                    name: format!("Playlist {number:05}"),
+                    reason: unreadable_reason(&e),
+                });
+            }
+        }
+        progress(i as u32 + 1, total);
+    }
+    if !titles.is_empty() && titles.iter().any(|t| t.duration_secs >= MIN_CLIP_SECS) {
+        flags::flag_titles_with_structure(&mut titles, rules, &Structure::new());
+        for t in &titles {
+            warnings.extend(crate::encode::uhd_warnings(t));
+        }
+        return Ok(SourceAnalysis {
+            kind: "avchd".into(),
+            name: display_name(root),
+            path: root.to_path_buf(),
+            titles,
+            warnings,
+            unreadable,
+            empty: Vec::new(),
+            meta_title: crate::bluray::meta_title(root),
+            disc_id: None,
+            needs_key: false,
+            bdplus: None,
+            bdplus_code: None,
+            three_d: false,
+            obfuscation: None,
+            mkb_version: None,
+            structural_protection: false,
+            uhd: None,
+        });
+    }
+
+    if cancel.is_cancelled() {
+        return Err(SourceError::Cancelled);
+    }
+    let clips = crate::bluray::bdav::clips(root);
+    if clips.is_empty() {
+        return Err(SourceError::BdavNoClips);
+    }
+    let mut title = probe_title(
+        runner,
+        ffprobe,
+        1,
+        TitleInput::BluraySegments { files: clips },
+    )?;
+    title.chapters.clear();
+    let mut titles = vec![title];
+    flags::flag_titles_with_structure(&mut titles, rules, &Structure::new());
+    progress(1, 1);
+    Ok(SourceAnalysis {
+        kind: "avchd".into(),
+        name: display_name(root),
+        path: root.to_path_buf(),
+        titles,
+        warnings: vec![crate::bluray::bdav::AVCHD_WARNING.into()],
+        unreadable: Vec::new(),
+        empty: Vec::new(),
+        meta_title: None,
+        disc_id: None,
+        needs_key: false,
+        bdplus: None,
+        bdplus_code: None,
+        three_d: false,
+        obfuscation: None,
+        mkb_version: None,
+        structural_protection: false,
+        uhd: None,
+    })
 }
 
 /// Extra inputs for analysis (key database location, BD+ material).
@@ -2272,6 +2386,15 @@ pub fn analyze_source_options(
             ("files", display_name(&base), base)
         }
         SourceKind::Bdav { root } => {
+            if options.backend == crate::bluray::makemkv::Backend::Makemkv {
+                if let Some(exe) = options.makemkv_exe.as_deref() {
+                    let mut a = analyze_makemkv(runner, ffprobe, root, exe, rules, None)?;
+                    a.kind = "bdav".into();
+                    a.warnings.push("BDAV über MakeMKV.".into());
+                    return Ok(a);
+                }
+                warnings.push("MakeMKV nicht gefunden – nutze den freien Weg.".into());
+            }
             if crate::bluray::bdav::is_encrypted(root) {
                 return Err(SourceError::BdavEncrypted);
             }
@@ -2292,8 +2415,8 @@ pub fn analyze_source_options(
             progress(1, 1);
             ("bdav", display_name(root), root.clone())
         }
-        SourceKind::Avchd { .. } => {
-            return Err(SourceError::NotSupported("Die Analyse von AVCHD".into()));
+        SourceKind::Avchd { root } => {
+            return analyze_avchd(runner, ffprobe, root, progress, cancel, rules);
         }
         SourceKind::BlurayFolder { .. } | SourceKind::BlurayIso { .. } => {
             unreachable!("handled above")

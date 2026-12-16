@@ -198,7 +198,7 @@ export interface TrackSelection {
 
 /** Mirrors `plattenbau_core::source::SourceAnalysis`. */
 export interface SourceAnalysis {
-  kind: "dvd" | "iso" | "bluray" | "files";
+  kind: "dvd" | "iso" | "bluray" | "bdav" | "avchd" | "files";
   name: string;
   path: string;
   titles: Title[];

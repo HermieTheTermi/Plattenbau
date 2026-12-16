@@ -6,19 +6,29 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use plattenbau_core::bluray::bdav;
+use plattenbau_core::bluray::makemkv::Backend;
 use plattenbau_core::process::{
     CancelToken, CommandSpec, ProcessError, ProcessOutput, ProcessRunner,
 };
-use plattenbau_core::source::{SourceError, SourceKind, TitleInput, analyze_source, detect_source};
+use plattenbau_core::source::{
+    AnalyzeOptions, FlagRules, SourceError, SourceKind, TitleInput, analyze_source,
+    analyze_source_options, detect_source,
+};
 
 struct FakeProbe {
     calls: Mutex<Vec<Vec<String>>>,
+    duration_secs: f64,
 }
 
 impl FakeProbe {
     fn new() -> Self {
+        Self::with_duration(12.5)
+    }
+
+    fn with_duration(duration_secs: f64) -> Self {
         Self {
             calls: Mutex::new(Vec::new()),
+            duration_secs,
         }
     }
 
@@ -40,6 +50,7 @@ impl ProcessRunner for FakeProbe {
     fn run(&self, spec: &CommandSpec) -> Result<ProcessOutput, ProcessError> {
         let args = spec.args_lossy();
         self.calls.lock().unwrap().push(args.clone());
+        let duration = self.duration_secs;
         let json = serde_json::json!({
             "streams": [
                 {
@@ -55,9 +66,9 @@ impl ProcessRunner for FakeProbe {
                 }
             ],
             "chapters": [
-                { "id": 0, "start_time": "0.000000", "end_time": "12.500000" }
+                { "id": 0, "start_time": "0.000000", "end_time": format!("{duration:.6}") }
             ],
-            "format": { "format_name": "mpegts", "duration": "12.5" }
+            "format": { "format_name": "mpegts", "duration": duration.to_string() }
         });
         Ok(ProcessOutput {
             exit_code: Some(0),
@@ -336,4 +347,298 @@ fn empty_bdav_stream_is_a_clear_error() {
     assert!(text.contains("stream"), "{err}");
     assert!(matches!(err, SourceError::BdavNoClips));
     assert_eq!(runner.calls(), 0);
+}
+
+const MAKEMKV_ROBOT: &str = "DRV:0,2,999,1,\"HL-DT-ST BD-RE WH16NS40\",\"E:\",\"\"\n\
+TINFO:0,2,0,\"Recorder\"\n\
+TINFO:0,9,0,\"0:30:00\"\n\
+TINFO:0,10,0,\"1000\"\n";
+
+struct FakeMakemkv {
+    calls: Mutex<Vec<Vec<String>>>,
+    probe_calls: Mutex<u32>,
+}
+
+impl FakeMakemkv {
+    fn new() -> Self {
+        Self {
+            calls: Mutex::new(Vec::new()),
+            probe_calls: Mutex::new(0),
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.lock().unwrap().len()
+    }
+}
+
+impl ProcessRunner for FakeMakemkv {
+    fn run(&self, spec: &CommandSpec) -> Result<ProcessOutput, ProcessError> {
+        self.calls.lock().unwrap().push(spec.args_lossy());
+        if spec.program.to_string_lossy().contains("ffprobe") {
+            *self.probe_calls.lock().unwrap() += 1;
+            return Ok(ProcessOutput {
+                exit_code: Some(1),
+                stderr: "ffprobe should not be used".into(),
+                ..Default::default()
+            });
+        }
+        Ok(ProcessOutput {
+            exit_code: Some(0),
+            stdout: MAKEMKV_ROBOT.into(),
+            ..Default::default()
+        })
+    }
+
+    fn spawn(
+        &self,
+        _: &CommandSpec,
+        _: Box<dyn FnMut(&str) + Send + 'static>,
+        _: CancelToken,
+    ) -> Result<ProcessOutput, ProcessError> {
+        unreachable!()
+    }
+}
+
+fn avchd_root(name: &str) -> PathBuf {
+    let d = common::scratch_dir(name);
+    fs::create_dir_all(d.join("BDMV/PLAYLIST")).unwrap();
+    fs::create_dir_all(d.join("BDMV/STREAM")).unwrap();
+    fs::write(d.join("BDMV/INDEX.BDM"), b"x").unwrap();
+    d
+}
+
+#[test]
+fn avchd_short_clips_fall_back_to_clip_sequence_with_warning() {
+    let d = avchd_root("avchd-short");
+    fs::write(
+        d.join("BDMV/PLAYLIST/00800.MPL"),
+        common::mpls_blob(60, &[]),
+    )
+    .unwrap();
+    for n in ["00010.MTS", "00002.mts"] {
+        fs::write(d.join("BDMV/STREAM").join(n), b"x").unwrap();
+    }
+    let runner = FakeProbe::new();
+    let a = analyze_source(
+        &runner,
+        std::path::Path::new("ffprobe"),
+        &d,
+        &mut |_, _| {},
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(a.kind, "avchd");
+    assert_eq!(a.titles.len(), 1);
+    let title = &a.titles[0];
+    assert!(title.chapters.is_empty(), "clip sequence has no chapters");
+    let expected: Vec<PathBuf> = ["00002.mts", "00010.MTS"]
+        .iter()
+        .map(|n| d.join("BDMV/STREAM").join(n))
+        .collect();
+    assert_eq!(title.input, TitleInput::BluraySegments { files: expected });
+    assert!(
+        a.warnings.iter().any(|w| w == bdav::AVCHD_WARNING),
+        "{:?}",
+        a.warnings
+    );
+    let input = runner.last_input();
+    assert!(input.starts_with("concat:"), "{input}");
+    let pos2 = input.find("00002.mts").unwrap();
+    let pos10 = input.find("00010.MTS").unwrap();
+    assert!(pos2 < pos10, "{input}");
+}
+
+#[test]
+fn avchd_long_clips_use_the_normal_bluray_path_without_clip_warning() {
+    let d = avchd_root("avchd-long");
+    fs::write(
+        d.join("BDMV/PLAYLIST/00800.MPL"),
+        common::mpls_blob(300, &[]),
+    )
+    .unwrap();
+    let runner = FakeProbe::with_duration(300.0);
+    let a = analyze_source(
+        &runner,
+        std::path::Path::new("ffprobe"),
+        &d,
+        &mut |_, _| {},
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert_eq!(a.kind, "avchd");
+    assert_eq!(a.titles.len(), 1);
+    assert!(
+        matches!(a.titles[0].input, TitleInput::BlurayTitle { .. }),
+        "{:?}",
+        a.titles[0].input
+    );
+    assert!(a.titles[0].duration_secs >= 180.0);
+    assert!(
+        !a.warnings.iter().any(|w| w.contains("AVCHD-Kurzclips")),
+        "{:?}",
+        a.warnings
+    );
+    let input = runner.last_input();
+    assert!(input.starts_with("bluray:"), "{input}");
+}
+
+#[test]
+fn avchd_without_clips_is_a_clear_error() {
+    let d = common::scratch_dir("avchd-no-clips");
+    fs::create_dir_all(d.join("BDMV")).unwrap();
+    fs::write(d.join("BDMV/INDEX.BDM"), b"x").unwrap();
+    let runner = FakeProbe::new();
+    let err = analyze_source(
+        &runner,
+        std::path::Path::new("ffprobe"),
+        &d,
+        &mut |_, _| {},
+        &CancelToken::new(),
+    )
+    .unwrap_err();
+    let text = err.to_string().to_lowercase();
+    assert!(text.contains("clipdateien"), "{err}");
+    assert!(text.contains("stream"), "{err}");
+    assert!(matches!(err, SourceError::BdavNoClips));
+    assert_eq!(runner.calls(), 0);
+}
+
+#[test]
+fn encrypted_bdav_with_makemkv_backend_uses_makemkv() {
+    let d = common::scratch_dir("bdav-makemkv-backend");
+    fs::create_dir_all(d.join("AACS")).unwrap();
+    fs::write(d.join("AACS/MKB_RW.inf"), b"x").unwrap();
+    fs::create_dir_all(d.join("BDAV/STREAM")).unwrap();
+    fs::write(d.join("BDAV/index.bdav"), b"x").unwrap();
+    fs::write(d.join("BDAV/STREAM/00001.m2ts"), b"x").unwrap();
+    let exe_dir = common::scratch_dir("bdav-makemkv-bin");
+    let exe = exe_dir.join("makemkvcon64.exe");
+    fs::write(&exe, b"x").unwrap();
+    let runner = FakeMakemkv::new();
+    let options = AnalyzeOptions {
+        backend: Backend::Makemkv,
+        makemkv_exe: Some(exe),
+        ..Default::default()
+    };
+    let a = analyze_source_options(
+        &runner,
+        std::path::Path::new("ffprobe"),
+        &d,
+        &mut |_, _| {},
+        &CancelToken::new(),
+        &FlagRules::default(),
+        &options,
+    )
+    .unwrap();
+    assert_eq!(a.kind, "bdav");
+    assert_eq!(a.titles.len(), 1);
+    assert!(matches!(a.titles[0].input, TitleInput::MakeMkvTitle { .. }));
+    assert!(
+        a.warnings.iter().any(|w| w.contains("BDAV über MakeMKV")),
+        "{:?}",
+        a.warnings
+    );
+    assert_eq!(*runner.probe_calls.lock().unwrap(), 0);
+}
+
+#[test]
+fn makemkv_backend_without_binary_warns_and_keeps_normal_bdav_handling() {
+    let d = common::scratch_dir("bdav-makemkv-missing");
+    fs::create_dir_all(d.join("BDAV/STREAM")).unwrap();
+    fs::write(d.join("BDAV/index.bdav"), b"x").unwrap();
+    fs::write(d.join("BDAV/STREAM/00001.m2ts"), b"x").unwrap();
+    let runner = FakeProbe::new();
+    let options = AnalyzeOptions {
+        backend: Backend::Makemkv,
+        makemkv_exe: None,
+        ..Default::default()
+    };
+    let a = analyze_source_options(
+        &runner,
+        std::path::Path::new("ffprobe"),
+        &d,
+        &mut |_, _| {},
+        &CancelToken::new(),
+        &FlagRules::default(),
+        &options,
+    )
+    .unwrap();
+    assert_eq!(a.kind, "bdav");
+    assert_eq!(a.titles.len(), 1);
+    assert!(matches!(
+        a.titles[0].input,
+        TitleInput::BluraySegments { .. }
+    ));
+    assert!(
+        a.warnings
+            .iter()
+            .any(|w| w.contains("MakeMKV nicht gefunden")),
+        "{:?}",
+        a.warnings
+    );
+    assert!(
+        a.warnings.iter().any(|w| w == bdav::BDAV_WARNING),
+        "{:?}",
+        a.warnings
+    );
+}
+
+#[test]
+fn encrypted_bdav_with_makemkv_backend_without_binary_stays_rejected() {
+    let d = common::scratch_dir("bdav-makemkv-missing-enc");
+    fs::create_dir_all(d.join("AACS")).unwrap();
+    fs::write(d.join("AACS/MKB_RW.inf"), b"x").unwrap();
+    fs::create_dir_all(d.join("BDAV/STREAM")).unwrap();
+    fs::write(d.join("BDAV/index.bdav"), b"x").unwrap();
+    fs::write(d.join("BDAV/STREAM/00001.m2ts"), b"x").unwrap();
+    let runner = FakeProbe::new();
+    let options = AnalyzeOptions {
+        backend: Backend::Makemkv,
+        makemkv_exe: None,
+        ..Default::default()
+    };
+    let err = analyze_source_options(
+        &runner,
+        std::path::Path::new("ffprobe"),
+        &d,
+        &mut |_, _| {},
+        &CancelToken::new(),
+        &FlagRules::default(),
+        &options,
+    )
+    .unwrap_err();
+    assert!(matches!(err, SourceError::BdavEncrypted));
+    assert_eq!(runner.calls(), 0);
+}
+
+#[test]
+fn auto_backend_does_not_try_makemkv_for_bdav() {
+    let d = common::scratch_dir("bdav-auto-no-makemkv");
+    fs::create_dir_all(d.join("AACS")).unwrap();
+    fs::write(d.join("AACS/MKB_RW.inf"), b"x").unwrap();
+    fs::create_dir_all(d.join("BDAV/STREAM")).unwrap();
+    fs::write(d.join("BDAV/index.bdav"), b"x").unwrap();
+    fs::write(d.join("BDAV/STREAM/00001.m2ts"), b"x").unwrap();
+    let exe_dir = common::scratch_dir("bdav-auto-bin");
+    let exe = exe_dir.join("makemkvcon64.exe");
+    fs::write(&exe, b"x").unwrap();
+    let runner = FakeMakemkv::new();
+    let options = AnalyzeOptions {
+        backend: Backend::Auto,
+        makemkv_exe: Some(exe),
+        ..Default::default()
+    };
+    let err = analyze_source_options(
+        &runner,
+        std::path::Path::new("ffprobe"),
+        &d,
+        &mut |_, _| {},
+        &CancelToken::new(),
+        &FlagRules::default(),
+        &options,
+    )
+    .unwrap_err();
+    assert!(matches!(err, SourceError::BdavEncrypted));
+    assert_eq!(runner.calls(), 0, "no silent MakeMKV attempt");
 }

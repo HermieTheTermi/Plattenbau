@@ -113,6 +113,13 @@
 
   let selected = $derived(session.analysis?.titles.filter((t) => t.selected) ?? []);
   let isBluray = $derived(session.analysis?.kind === "bluray");
+  let discArt = $derived.by(() => {
+    const kind = session.analysis?.kind;
+    if (kind === "bdav") return "BDAV-Aufnahme";
+    if (kind === "avchd") return "AVCHD";
+    if (kind === "dvd") return "DVD";
+    return null;
+  });
   let levelTooLow = $derived(isBluray && (bluray?.level ?? "none") === "none");
   let allNeedKey = $derived(
     isBluray &&
@@ -309,15 +316,19 @@
         <dt>Disc-ID</dt>
         <dd class="mono">{session.analysis.discId ?? "unbekannt"}</dd>
       </dl>
-    {:else if session.analysis.structuralProtection}
+    {:else if discArt}
       <dl class="disc">
         <dt>Disc-Art</dt>
-        <dd>DVD</dd>
-        <dt>Kopierschutz</dt>
         <dd>
-          <span class="chip err">Strukturschutz</span>
-          Beschädigte Stellen werden übersprungen, der Titel kann Lücken haben.
+          <span>{discArt}</span>
+          {#if session.analysis.structuralProtection}
+            <span class="chip err">Strukturschutz</span>
+          {/if}
         </dd>
+        {#if session.analysis.structuralProtection}
+          <dt>Kopierschutz</dt>
+          <dd>Beschädigte Stellen werden übersprungen, der Titel kann Lücken haben.</dd>
+        {/if}
       </dl>
     {/if}
   {/if}
