@@ -8,6 +8,7 @@ pub mod aacs;
 pub mod bdplus;
 pub mod decrypter;
 pub mod diagnostics;
+pub mod fvonline;
 pub mod keydb;
 pub mod makemkv;
 pub mod mpls;

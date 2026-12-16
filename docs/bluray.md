@@ -136,6 +136,20 @@ fehlende Schlüssel kein Fehler von Plattenbau sind.
   FindVUK-Datei schreibt sie mit `0x`-Präfix; der Parser akzeptiert beides.
   Damit lässt sich vor dem Entschlüsseln ehrlich prüfen, ob ein VUK/Unit-Key
   vorliegt.
+- **Reduziert + Delta (Task_43):** `bluray::fvonline` lädt über
+  `fv_download.php?reduced` die reduzierte Datenbank (8,6 MB ZIP, nur `V`/`U`,
+  rund 17 MB Text) und danach mit `&deltadate=<YYYYMMDDTHHMMSSZ>` nur noch
+  Änderungen (typisch 20–150 KB). HTTP 204 heißt „aktuell“. Der Header
+  `FVDB_ChangeDate_ISO` steht **nur** auf der 302-Antwort, deshalb folgt der
+  Client Redirects von Hand; die Antwort wird am ZIP-Eintragsnamen
+  (`keydb_delta*.cfg` vs. `keydb.cfg`) eingeordnet, weil der Server bei einer
+  Delta-Anfrage auch die Volldatei schicken kann. Der Stand liegt in
+  `fvonline.json` neben `settings.json`, der Cache in `fvonline_reduced.cfg`;
+  die Zeilen werden per Disc-ID in die echte `KEYDB.cfg` gemergt (ersetzt oder
+  angehängt, Backup `.bak`). Einen öffentlichen „Disc-ID → VUK“-Endpunkt gibt
+  es nicht; Lookup ist eine lokale Zeilensuche (`lookup_line`). Ein Upload wird
+  bewusst nicht angeboten. Ist die KEYDB-URL in den Einstellungen eine andere
+  als die FindVUK-Adresse, bleibt es beim alten Komplett-Download.
 
 ### Beschaffung und Ablage
 

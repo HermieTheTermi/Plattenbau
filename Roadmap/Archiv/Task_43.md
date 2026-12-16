@@ -173,3 +173,13 @@ als Erfolg gemeldet. Einzelne Zeilen lassen sich nach Disc-ID nachschlagen und
   https://codeberg.org/bluray_nalor/findvuk_kodi_addon
 - libaacs KEYDB-Format: https://code.videolan.org/videolan/libaacs/-/blob/master/KEYDB.cfg
 - §95a UrhG: https://www.gesetze-im-internet.de/urhg/__95a.html
+
+
+## Erkenntnisse für Folge-Agenten
+
+- Neues Modul `bluray::fvonline`: `FvOnline::new(base)` (eigener reqwest-Client, `.redirect(Policy::none())`, 120 s Timeout, User-Agent „Plattenbau/<version>“), `url(since)` → `…/fv_download.php?reduced[&deltadate=…]`, `fetch(since)` → `Fetch::{UpToDate,Delta,Full}` mit `change_date: Option<String>`. Der Header `FVDB_ChangeDate_ISO` wird auf jeder Antwort geprüft (vorhanden, aber ungültig → `Malformed`); 301/302/303/307/308 werden **einmal** von Hand gefolgt (`reqwest::Url::join`), 204 → `UpToDate`, alles andere → `Status(code)`. Ein ungültiges `since` wird nie gesendet (Filter in `url`). Nicht-ZIP-Antworten mit 200 → `Zip`-Fehler.
+- ZIP-Erkennung über den Eintragsnamen (`*delta*` → `Delta`, sonst `Full`), Lesen mit `zip` 4 (`ZipArchive::by_index`, `file.name()` ist `&str`, `file.by_ref().take(MAX+1)`), Größengrenze 512 MiB. `KeydbUpdate`/`download_keydb` sind unverändert für abweichende URLs.
+- `merge_delta(existing, delta)` ersetzt/ergänzt Zeilen per Disc-ID (40 Hex, `0x` optional, lowercase); Kommentare werden nicht aus dem Delta übernommen, Duplikate entstehen nicht. `lookup_line` validiert die ID (40 Hex) und liefert die ganze Zeile. `validate_change_date` prüft `YYYYMMDDTHHMMSSZ`.
+- `setup::FvSync { Updated { entries, delta }, UpToDate, Failed(String) }` und `sync_keydb_reduced(fv, &mut state, state_path, cache_path, keydb_path)`: Cache `fvonline_reduced.cfg`, Zustand `fvonline.json` (im App-Datenordner neben `settings.json`), Merge in die echte KEYDB über `install_keydb` (Backup `<pfad>.bak`, `.part`). Kaputter/fehlender Zustand → Voll-Abruf.
+- Tauri: `bluray_keydb_update` nimmt den Reduced-Delta-Weg, wenn die eingestellte URL `fvonline-db.bplaced.net` enthält; `MetaState::data_dir()` (Elternordner der settings.json) wurde ergänzt. **Stolperstein:** `tauri::State` darf nicht in den `blocking(move || …)`-Closure wandern (E0521) — `data_dir` vorher holen und die `PathBuf` moven.
+- Tests: `tests/fvonline.rs` (5): TestServer mit 302+Header, Delta-/Voll-Erkennung, 204/500/Nicht-ZIP, Merge/Lookup, Sync mit Cache/State/KEYDB (2 Einträge, `.bak`).

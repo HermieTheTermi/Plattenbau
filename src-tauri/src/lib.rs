@@ -245,6 +245,7 @@ fn bluray_set_playlist(disc_id: String, playlist: u32) -> Result<(), String> {
 async fn bluray_keydb_update(meta: State<'_, meta::MetaState>) -> Result<String, String> {
     let settings = meta.load_settings()?;
     let http = meta.http();
+    let data_dir = meta.data_dir()?;
     blocking(move || {
         let override_path =
             Some(PathBuf::from(&settings.bluray_keydb_path)).filter(|p| !p.as_os_str().is_empty());
@@ -252,6 +253,34 @@ async fn bluray_keydb_update(meta: State<'_, meta::MetaState>) -> Result<String,
             .ok_or("Ohne APPDATA kann die Schlüsseldatenbank nicht abgelegt werden.")?;
         paths.ensure_dirs().map_err(|e| e.to_string())?;
         let target = paths.target_keydb_path();
+        if settings
+            .bluray_keydb_url
+            .contains("fvonline-db.bplaced.net")
+        {
+            let dir = data_dir;
+            let state_path = dir.join("fvonline.json");
+            let cache_path = dir.join("fvonline_reduced.cfg");
+            let mut state = bluray::fvonline::FvState::load(&state_path);
+            let fv = bluray::fvonline::FvOnline::new(bluray::fvonline::DEFAULT_BASE);
+            return match bluray::setup::sync_keydb_reduced(
+                &fv,
+                &mut state,
+                &state_path,
+                &cache_path,
+                &target,
+            ) {
+                bluray::setup::FvSync::Updated { entries, delta } => Ok(format!(
+                    "Schlüsseldatenbank aktualisiert: {entries} Einträge{}.",
+                    if delta { " (Delta)" } else { "" }
+                )),
+                bluray::setup::FvSync::UpToDate => {
+                    Ok("Schlüsseldatenbank ist aktuell.".to_string())
+                }
+                bluray::setup::FvSync::Failed(reason) => {
+                    Err(format!("Aktualisierung fehlgeschlagen: {reason}"))
+                }
+            };
+        }
         let stale = if settings.bluray_auto_update { 1 } else { 0 };
         match bluray::setup::download_keydb(&http, &settings.bluray_keydb_url, stale, &target) {
             bluray::setup::KeydbUpdate::Updated { entries } => Ok(format!(
