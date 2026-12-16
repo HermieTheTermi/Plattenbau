@@ -21,6 +21,7 @@
   import DriveList from "../components/DriveList.svelte";
   import ExportProgress from "../components/ExportProgress.svelte";
   import TitleTable from "../components/TitleTable.svelte";
+  import UhdStatus from "../components/UhdStatus.svelte";
   import { session } from "../session.svelte";
   import type {
     BdPlusCode,
@@ -330,6 +331,9 @@
           <dd>Beschädigte Stellen werden übersprungen, der Titel kann Lücken haben.</dd>
         {/if}
       </dl>
+    {/if}
+    {#if session.analysis.uhd}
+      <UhdStatus uhd={session.analysis.uhd} />
     {/if}
   {/if}
   {#if busy}

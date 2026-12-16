@@ -159,11 +159,13 @@ async fn bluray_diagnostics(
         let cap = bluray::capability(&paths.ffmpeg, exe_dir.as_deref(), override_path.as_deref());
         let status = ffmpeg::status(&SystemRunner, &locate_config());
         let drives = SystemDrives.list();
-        let drive = drives
+        let selected_drive = drives
             .iter()
             .find(|d| d.has_media)
-            .or_else(|| drives.first())
-            .map(|d| format!("{} {}", d.letter, d.label.clone().unwrap_or_default()));
+            .or_else(|| drives.first());
+        let drive_letter = selected_drive.map(|d| d.letter.clone());
+        let drive =
+            selected_drive.map(|d| format!("{} {}", d.letter, d.label.clone().unwrap_or_default()));
         let dlls: Vec<PathBuf> = [cap.aacs_dll.clone(), cap.bdplus_dll.clone()]
             .into_iter()
             .flatten()
@@ -223,7 +225,25 @@ async fn bluray_diagnostics(
             user_profile: profile,
             notes,
         };
-        let text = bluray::diagnostics::collect(&input).to_text(anonymize);
+        let mut diagnostics = bluray::diagnostics::collect(&input);
+        if let (Some(exe), Some(letter)) = (input.makemkv.as_deref(), drive_letter.as_deref()) {
+            use bluray::makemkv::{self, RobotEvent};
+            use plattenbau_core::process::ProcessRunner;
+            let mut events: Vec<RobotEvent> = Vec::new();
+            if let Ok(out) = SystemRunner.run(&makemkv::drive_info_command(exe, letter))
+                && out.success()
+            {
+                events.extend(makemkv::plain_events(&out.stdout));
+            }
+            if let Ok(out) = SystemRunner.run(&makemkv::info_command(exe, 9999)) {
+                events.extend(makemkv::parse_robot(&out.stdout));
+            }
+            let state = bluray::uhd::libredrive_state(&events);
+            if state != bluray::uhd::LibreDriveState::Unknown {
+                diagnostics.libredrive = Some(state);
+            }
+        }
+        let text = diagnostics.to_text(anonymize);
         if let Some(dir) = &appdata {
             let _ = std::fs::write(dir.join("diagnostics.txt"), &text);
         }

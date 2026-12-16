@@ -3,7 +3,7 @@
 //! Only `INQUIRY` (0x12) and `GET CONFIGURATION` (0x46) with data direction IN are
 //! ever sent. No write commands, no AACS challenge, no firmware access.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Direction of a SCSI data transfer.
@@ -35,8 +35,8 @@ pub trait ScsiTransport {
 }
 
 /// Read-only profile of an optical drive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct DriveProfile {
     pub vendor: String,
     pub product: String,

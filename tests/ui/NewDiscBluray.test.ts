@@ -209,6 +209,28 @@ describe("NewDisc – Blu-ray", () => {
     expect(screen.getByText("Dolby Vision")).toBeTruthy();
   });
 
+  it("zeigt die UHD-Achsen Laufwerk, LibreDrive und Bus Encryption getrennt", async () => {
+    session.analysis = analysis({
+      uhd: {
+        mkbVersion: 82,
+        busEncryptionRisk: false,
+        unitKeysKnown: false,
+        busEncryptionEnabled: true,
+        readDataKeyCached: false,
+        busEncryptionCapable: true,
+        libredrive: "possibleNotEnabled",
+        hdr: null,
+      },
+    });
+    session.targetDir = "F:\\Archiv";
+    render(NewDisc);
+    expect((await screen.findAllByText("Laufwerk")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Possible, not yet enabled")).toBeTruthy();
+    expect(screen.getByText("Bus Encryption")).toBeTruthy();
+    expect(screen.getByText("RDK-Cache nein")).toBeTruthy();
+    expect(screen.queryByText(/UHD-fähig/)).toBeNull();
+  });
+
   it("schlägt transparent lesen nach einem fehlenden Schlüssel vor", async () => {
     open.mockResolvedValue("E:\\");
     vi.mocked(blurayStatus).mockResolvedValue(

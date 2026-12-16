@@ -222,6 +222,9 @@ export interface SourceAnalysis {
   uhd?: UhdInfo | null;
 }
 
+export type LibreDriveState =
+  "enabled" | "possibleNotEnabled" | "possiblePatchedFirmware" | "unavailable" | "unknown";
+
 /** Mirrors `plattenbau_core::bluray::uhd::UhdInfo`. */
 export interface UhdInfo {
   /** MKB version (`0x52` → 82), not an AACS handbook version. */
@@ -232,9 +235,78 @@ export interface UhdInfo {
   busEncryptionEnabled?: boolean | null;
   readDataKeyCached?: boolean;
   busEncryptionCapable?: boolean | null;
-  libredrive:
-    "enabled" | "possibleNotEnabled" | "possiblePatchedFirmware" | "unavailable" | "unknown";
+  libredrive: LibreDriveState;
   hdr: "hdr10" | "hdr10Plus" | "dolbyVision" | "hlg" | null;
+}
+
+/** Mirrors `plattenbau_core::drive_profile::DriveProfile`. */
+export interface DriveProfile {
+  vendor: string;
+  product: string;
+  revision: string;
+  firmwareDate: string | null;
+  serial: string | null;
+  aacsVersion: number | null;
+  aacsActive: boolean | null;
+  busEncryptionSupport: boolean | null;
+  readDriveCert: boolean | null;
+  agidCount: number | null;
+  currentProfile: number | null;
+}
+
+export interface DllInfo {
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+export interface KeydbInfo {
+  path: string | null;
+  exists: boolean;
+  entries: number;
+  withVuk: number;
+  withUnitKeys: number;
+  ageDays: number | null;
+}
+
+export interface BdPlusInfo {
+  dir: string | null;
+  dll: string | null;
+  material: BdPlusMaterial;
+}
+
+export interface DiscInfo {
+  path: string;
+  mkbVersion: number | null;
+  aacs: boolean;
+  bdplus: boolean;
+  hasDiscInf: boolean;
+  discId: string | null;
+  bdplusGeneration: number | null;
+  bdplusDate: string | null;
+  threeD: boolean;
+}
+
+/** Mirrors `plattenbau_core::bluray::diagnostics::Diagnostics`. */
+export interface Diagnostics {
+  app: string;
+  os: string;
+  ffmpeg: string;
+  ffmpegVersion: string | null;
+  dlls: DllInfo[];
+  keydb: KeydbInfo;
+  bdplus: BdPlusInfo;
+  drive: string | null;
+  driveProfile: DriveProfile | null;
+  libredrive: LibreDriveState | null;
+  disc: DiscInfo | null;
+  structural: boolean;
+  makemkv: string | null;
+  makemkvVersion: string | null;
+  makemkvLicense: "registered" | "trial" | "expired" | "unknown" | null;
+  notes: string[];
+  appdata?: string | null;
+  userProfile?: string | null;
 }
 
 /** Mirrors `plattenbau_core::source::UnreadableTitle`. */
