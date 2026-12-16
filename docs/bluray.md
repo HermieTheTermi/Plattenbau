@@ -374,7 +374,8 @@ Die groben Marker allein reichen nicht: jede AACS-Disc trägt eine
 gekaufte Blu-ray als UHD gelten und mit `BlurayProtected(BusEncryption)`
 abgelehnt.
 
-UHD-Fakten (`aacsVersion`, `busEncryptionRisk`, `unitKeysKnown`,
+UHD-Fakten (`mkbVersion`, `busEncryptionRisk`, `unitKeysKnown`,
+`busEncryptionEnabled`, `readDataKeyCached`, `busEncryptionCapable`,
 LibreDrive-Zustand, HDR) stehen in der Analyse, die Stufe heißt dann `uhd`. Der
 Unit Key wird in derselben KEYDB gesucht, die auch libaacs benutzt: Pfad aus
 den Einstellungen, sonst `%APPDATA%\aacs`, sonst `%ProgramData%\aacs`
@@ -410,6 +411,56 @@ BEE-fähig`. Ohne Zertifikat bleibt die alte vorsichtige Regel (Risiko, solange
 
 Grenzen: Ohne öffentliches AACS2-Host-Zertifikat hilft die VID kaum. UHD ohne
 LibreDrive und ohne Unit Key ist ehrlich abgelehnt, nicht „vielleicht lesbar“.
+
+## 6b2. Laufwerksprofil und LibreDrive (Task_51)
+
+- **LibreDrive ist kein Standardzustand des Laufwerks**, sondern ein von
+  MakeMKV/LibDriveIO in den flüchtigen Laufwerksspeicher geladener Mikrocode;
+  die Zustände stammen aus den SDF-Blobs (`SDF.bin`). Über Standard-MMC gibt
+  es keinen Befehl „gib mir deinen LibreDrive-Status“ — ohne MakeMKV ist der
+  Zustand **unbekannt**, nie „verfügbar“. Das SDF-Format ist undokumentiert
+  und wechselt; MakeMKV-Befehle wie `makemkvcon f --info`, `f -l`, `dump`,
+  `rawflash` sind Sache des Nutzers. Plattenbau lädt keinen Mikrocode, liest
+  SDF nicht selbst, flasht keine Firmware und führt keine Firmware-Tabellen
+  („flashbar“, „Native/Friendly“) — die veralten mit jedem SDF-Update; nur
+  ein Hinweis auf MakeMKV-Forum bzw. DVDFab UHD Drive Tool im Text.
+- **Zustände** (`bluray::uhd::LibreDriveState`): `Enabled`, `PossibleNotEnabled`
+  („Possible, not yet enabled“), `PossiblePatchedFirmware` („Possible (with
+  patched firmware)“), `Unavailable` („Firmware support: No“, „not possible“,
+  „not available“, „not supported“, „unavailable“), `Unknown`. Die Zeilen
+  werden getrimmt und case-insensitiv gelesen („Status: …“), die erste
+  einschlägige zählt; die Strings stammen aus MakeMKV/SDF und können sich mit
+  Updates ändern, Unbekanntes bleibt `Unknown`. Die frühere Erkennung, die
+  jede „libredrive“-Meldung außer „not possible“ als verfügbar las (auch
+  „Possible, not yet enabled“ und MSG:5032 „LibreDrive possible“), ist damit
+  behoben. Quelle für die SDF-Zeilen ist zusätzlich zu `info disc:9999`
+  optional `makemkvcon f -d <laufwerk> --info` (Fehler werden ignoriert).
+- **Drei Achsen getrennt:** (1) Laufwerk (AACS-Version, Bus-Encryption-
+  Unterstützung, AGID, Profil), (2) LibreDrive-Zustand, (3) Bus Encryption
+  (BEE aus `Content000.cer`, RDK-Cache, BEE-fähiges Laufwerk). „Enabled“ heißt
+  nicht automatisch UHD-fähig, ein AACS2-Laufwerk ist nicht automatisch
+  LibreDrive-fähig. „UHD-fähig“ steht nirgends ohne Beleg; im Zweifel
+  „unbekannt“.
+- **Read-only-Profil über MMC** (`core/src/drive_profile.rs`):
+  `ScsiTransport`-Trait (in Tests gefälscht), `DriveProfile` und
+  `read_profile`: INQUIRY (Vendor @8..16, Product @16..32, Revision @32..36),
+  GET CONFIGURATION Current Profile (u16 @6..8 der Standardantwort),
+  Feature 0x010C Firmware-Datum (ASCII, `20190101` → `2019-01-01`),
+  0x0108 Seriennummer (leer/gesperrt → unbekannt), 0x010D AACS: active
+  `buf[2+8]&1`, Bus Encryption `buf[4+8]&2`, Read Drive Cert `buf[4+8]&0x10`,
+  AGID `buf[6+8]&0xf`, AACS-Version `buf[7+8]` (Wert > 1 = AACS2-Laufwerk,
+  libaacs warnt dann). Nur CDB 0x12 und 0x46 mit Richtung In; fehlende
+  Features oder Transportfehler → `None`-Felder, INQUIRY-Fehler → `None`.
+  Windows: `WindowsScsi` über `DeviceIoControl` +
+  `IOCTL_SCSI_PASS_THROUGH` (keine Adminrechte, nur Lesen, SCSI-Status/Sense
+  geprüft), `system_profile("E:")`; auf macOS/Linux immer `None`. Das
+  Laufwerkszertifikat (Byte 1 Bit 0 = BEC) ist nur nach AACS-Challenge lesbar
+  und bleibt außen vor.
+- **Anzeige:** Diagnose zeigt einen Abschnitt „Laufwerk“ (Modell/Revision,
+  Firmware-Datum, Seriennummer wenn vorhanden, AACS-Version, AACS active,
+  Bus-Encryption-Unterstützung, Read Drive Cert, AGID, Current Profile mit
+  Klartext, LibreDrive-Zustand), ohne Transport/Laufwerk gar nichts.
+  `UhdStatus.svelte` zeigt die drei Achsen getrennt mit ja/nein/unbekannt.
 
 ## 6c. Laufende Hintergrund-Entschlüsseler
 
