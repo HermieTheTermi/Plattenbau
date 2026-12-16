@@ -109,3 +109,12 @@ entscheidendes Vorhaben.
 - FFmpeg `dvdvideo` (nur DVD-Video): https://ffmpeg.org/ffmpeg-formats.html#dvdvideo
 - DVDFab Passkey for DVD (CPRM als unterstützter Schutz):
   https://www.dvdfab.cn/passkey-for-dvd.htm
+
+
+## Erkenntnisse für Folge-Agenten
+
+- `SourceKind::DvdVr { root }` (Display „DVD-VR-Aufnahme“) aus `detect_source` (Ordner mit `DVD_RTAV/VR_MANGR.IFO`, Dateinamen case-insensitiv); `SourceError::DvdVr` trägt den wortgleichen Text aus dem Task und wird in `analyze_source_options` **vor** jedem Runner-Aufruf zurückgegeben. `VIDEO_TS/VIDEO_TS.IFO` neben `DVD_RTAV` → weiterhin `DvdFolder` (DVD+VR); `DVD_RTAV` ohne IFO → `Unsupported`.
+- ISO: `bluray::iso_markers` liefert `"dvdvr"`, wenn `DVD_RTAV` im ISO-Blob steckt (der bestehende `VIDEO_TS`-Vorrang bleibt); die Analyse antwortet mit demselben `DvdVr`-Fehler.
+- UI: `NewDisc.svelte` zeigt `String(e)` direkt an, Tauri reicht `e.to_string()` durch – keine Änderung nötig, der Text erscheint wörtlich.
+- Tests: `tests/source_detect.rs` (+8: Erkennung, Wortlaut, 0 Runner-Aufrufe, DVD+VR-Vorrang, ohne IFO, Kleinschreibung, ISO-Marker, ISO-Vorrang).
+- Echte DVD-VR-Unterstützung bleibt eigenes Vorhaben: libdvdread ≥ 7.1 (`DVDOpenVideoRecording`) + libdvdcss ≥ 1.6 als optionale GPL-DLLs (Lizenzfrage), VR-IFO-Zellen/Playlists, CPRM nur am Laufwerk (AGID/Bus-Key); frei verfügbare VR_MANGR.IFO+VR_MOVIE.VRO-Fixtures fehlen. Rohsicherung `-f mpeg -i VR_MOVIE.VRO` bewusst nicht angeboten.

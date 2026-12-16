@@ -119,6 +119,18 @@ Kurzclips (< 180 s) Clipfolge-Fallback. `bluray_backend = makemkv` schickt BDAV
 durch `makemkvcon` (auch verschlüsselt). `SourceAnalysis.kind` kennt `bdav`
 und `avchd`; die Oberfläche zeigt „BDAV-Aufnahme“/„AVCHD“.
 
+## DVD-VR (Task_50)
+
+DVD-VR-Ordner (`DVD_RTAV/VR_MANGR.IFO`, case-insensitiv) werden erkannt
+(`SourceKind::DvdVr`, ISO-Marker `"dvdvr"`) und sofort mit klarem Text
+abgewiesen (`SourceError::DvdVr`, ohne ffprobe-/FFmpeg-Aufruf): Titel und
+Schnitte stehen in der VR-IFO, CPRM-verschlüsselte Aufnahmen lassen sich nur am
+Laufwerk entschlüsseln. Ein Ordner mit `VIDEO_TS/VIDEO_TS.IFO` **und**
+`DVD_RTAV` bleibt DVD-Video (DVD+VR); `DVD_RTAV` ohne IFO bleibt `Unsupported`.
+Echte DVD-VR-Unterstützung ist ein eigenes Vorhaben (libdvdread ≥ 7.1 mit
+VR-IFO-APIs + libdvdcss ≥ 1.6 als optionale GPL-DLLs, CPRM nur am Laufwerk;
+frei verfügbare VR-Fixtures fehlen).
+
 ## Design
 
 Visueller Entwurf und Gestaltungsregeln der Oberfläche: `docs/design.md`.
