@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use plattenbau_core::archive::{
-    DiskSpace, ManifestEntry, SpaceError, SystemDiskSpace, VerifyIssue, add_to_manifest,
-    archived_episodes, check_space, cleanup_parts, media_dir_for, next_unarchived_episode,
-    part_path, verify_archive,
+    DiskSpace, ManifestEntry, ManifestKind, SpaceError, SystemDiskSpace, VerifyIssue,
+    add_to_manifest, archived_episodes, check_space, cleanup_parts, media_dir_for,
+    next_unarchived_episode, part_path, verify_archive,
 };
 use plattenbau_core::export::{ExportJob, run_export};
 use plattenbau_core::process::{CancelToken, SystemRunner};
@@ -288,4 +288,48 @@ fn system_disk_space_works_for_an_existing_target_file() {
         b"schon archiviert",
         "die Prüfung fasst die Datei nicht an"
     );
+}
+
+#[test]
+fn backup_manifest_entry_is_a_different_kind_and_blocks_no_exports() {
+    let root = common::scratch_dir("manifest-backup");
+    let show = root.join("Serien/S (2005)");
+    let season = show.join("Season 01");
+    std::fs::create_dir_all(&season).unwrap();
+    let backup = show.join(".plattenbau-backup");
+    std::fs::create_dir_all(backup.join("BDMV")).unwrap();
+    std::fs::create_dir_all(backup.join("CERTIFICATE")).unwrap();
+    std::fs::write(backup.join("BDMV/index.bdmv"), b"index").unwrap();
+    std::fs::write(backup.join("CERTIFICATE/id.bdmv"), b"id").unwrap();
+
+    let entry = ManifestEntry::describe_backup(&backup, "Disc 1").unwrap();
+    assert_eq!(entry.kind, ManifestKind::Backup);
+    assert_eq!(entry.file, ".plattenbau-backup");
+    assert_eq!(entry.season, None);
+    assert!(entry.episodes.is_empty());
+    add_to_manifest(&backup, entry).unwrap();
+
+    let f = season.join("e1.mkv");
+    std::fs::write(&f, b"episode").unwrap();
+    add_to_manifest(
+        &f,
+        ManifestEntry::describe(&f, Some(1), vec![1], "Disc 1", "H.265").unwrap(),
+    )
+    .unwrap();
+
+    let manifest = std::fs::read_to_string(show.join(".plattenbau/manifest.json")).unwrap();
+    assert!(manifest.contains("\"kind\": \"backup\""), "{manifest}");
+    assert!(manifest.contains("\"kind\": \"title\""), "{manifest}");
+    assert_eq!(
+        archived_episodes(&show),
+        BTreeSet::from([(1, 1)]),
+        "Backup blockiert die nächste Folge nicht"
+    );
+    assert_eq!(next_unarchived_episode(&archived_episodes(&show), 1), 2);
+    assert!(verify_archive(&root).is_empty());
+
+    // Old manifests without the kind field still describe title jobs.
+    let old = r#"{"file":"x.mkv","size":1,"blake3":"x","season":null,"episodes":[],"source":"Disc","profile":"Remux","created":1}"#;
+    let old: ManifestEntry = serde_json::from_str(old).unwrap();
+    assert_eq!(old.kind, ManifestKind::Title);
 }
