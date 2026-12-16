@@ -5,6 +5,7 @@
 //! without a drive.
 
 pub mod aacs;
+pub mod bdav;
 pub mod bdplus;
 pub mod decrypter;
 pub mod diagnostics;

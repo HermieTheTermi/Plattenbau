@@ -31,6 +31,8 @@ pub enum SourceError {
     NotFound(PathBuf),
     #[error("Keine DVD- oder Blu-ray-Struktur und keine Videodateien gefunden in „{0}“.")]
     Unsupported(String),
+    #[error("{0} wird noch nicht unterstützt.")]
+    NotSupported(String),
     #[error("Die DVD-Steuerdatei (VIDEO_TS.IFO) ist ungültig: {0}")]
     InvalidIfo(String),
     #[error("Titel {title} konnte nicht gelesen werden: {message}")]
@@ -124,9 +126,31 @@ pub enum SourceKind {
     BlurayIso {
         path: PathBuf,
     },
+    /// `root` contains the `BDAV` folder (recorder disc, drive root possible).
+    Bdav {
+        root: PathBuf,
+    },
+    /// `root` contains an AVCHD `BDMV` folder with 8.3 names.
+    Avchd {
+        root: PathBuf,
+    },
     MediaFiles {
         files: Vec<PathBuf>,
     },
+}
+
+impl std::fmt::Display for SourceKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SourceKind::DvdFolder { .. } => write!(f, "DVD-Ordner"),
+            SourceKind::DvdIso { .. } => write!(f, "DVD-ISO"),
+            SourceKind::BlurayFolder { .. } => write!(f, "Blu-ray-Ordner"),
+            SourceKind::BlurayIso { .. } => write!(f, "Blu-ray-ISO"),
+            SourceKind::Bdav { .. } => write!(f, "BDAV-Aufnahme"),
+            SourceKind::Avchd { .. } => write!(f, "AVCHD"),
+            SourceKind::MediaFiles { .. } => write!(f, "Videodateien"),
+        }
+    }
 }
 
 /// How FFmpeg addresses one title.
@@ -724,6 +748,66 @@ fn has_extension(p: &Path, exts: &[&str]) -> bool {
         .is_some_and(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
+/// Child entry of `dir` matching `name` case-insensitively.
+fn child_ci(dir: &Path, name: &str) -> Option<PathBuf> {
+    let direct = dir.join(name);
+    if direct.exists() {
+        return Some(direct);
+    }
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|e| {
+        let entry_name = e.file_name();
+        entry_name
+            .to_str()
+            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            .then(|| e.path())
+    })
+}
+
+fn is_bdav_contents(dir: &Path) -> bool {
+    dir.join("index.bdav").is_file()
+        || (dir.join("PLAYLIST").is_dir() && dir.join("STREAM").is_dir())
+}
+
+/// Root of a BDAV tree, also when the user picked the `BDAV` folder itself.
+fn bdav_root(path: &Path) -> Option<PathBuf> {
+    if let Some(bdav) = child_ci(path, "BDAV")
+        && is_bdav_contents(&bdav)
+    {
+        return Some(path.to_path_buf());
+    }
+    if path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("BDAV"))
+        && is_bdav_contents(path)
+    {
+        return Some(path.parent().unwrap_or(path).to_path_buf());
+    }
+    None
+}
+
+fn is_avchd_bdmv(bdmv: &Path) -> bool {
+    child_ci(bdmv, "INDEX.BDM").is_some_and(|p| p.is_file())
+}
+
+/// Root of an AVCHD tree (BDMV with 8.3 `INDEX.BDM`).
+fn avchd_root(path: &Path) -> Option<PathBuf> {
+    if let Some(bdmv) = child_ci(path, "BDMV")
+        && is_avchd_bdmv(&bdmv)
+    {
+        return Some(path.to_path_buf());
+    }
+    if path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("BDMV"))
+        && is_avchd_bdmv(path)
+    {
+        return Some(path.parent().unwrap_or(path).to_path_buf());
+    }
+    None
+}
+
 /// Classify a path the user picked.
 pub fn detect_source(path: &Path) -> Result<SourceKind, SourceError> {
     if !path.exists() {
@@ -747,6 +831,12 @@ pub fn detect_source(path: &Path) -> Result<SourceKind, SourceError> {
             });
         }
         return Err(SourceError::Unsupported(path.display().to_string()));
+    }
+    if let Some(root) = bdav_root(path) {
+        return Ok(SourceKind::Bdav { root });
+    }
+    if let Some(root) = avchd_root(path) {
+        return Ok(SourceKind::Avchd { root });
     }
     if is_video_ts_dir(path) {
         let root = path.parent().unwrap_or(path).to_path_buf();
@@ -2174,6 +2264,14 @@ pub fn analyze_source_options(
                 path.parent().unwrap_or(path).to_path_buf()
             };
             ("files", display_name(&base), base)
+        }
+        SourceKind::Bdav { .. } => {
+            return Err(SourceError::NotSupported(
+                "Die Analyse von BDAV-Aufnahmen".into(),
+            ));
+        }
+        SourceKind::Avchd { .. } => {
+            return Err(SourceError::NotSupported("Die Analyse von AVCHD".into()));
         }
         SourceKind::BlurayFolder { .. } | SourceKind::BlurayIso { .. } => {
             unreachable!("handled above")
